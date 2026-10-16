@@ -1,13 +1,20 @@
-// This is a UI prototype. Results below are invented examples, never NoxInfluencer data.
+// Public creator profiles demonstrate navigation. All qualification fields remain demo data.
 const discoverySamples = [
-  { id: 'd1', name: 'Avery Chen', handle: '@averyathome', platform: 'YouTube', followers: '118K', country: '美国', niche: '居家生活', email: 'avery@example.com' },
-  { id: 'd2', name: 'Taylor Brooks', handle: '@taylorunboxes', platform: 'YouTube', followers: '76K', country: '美国', niche: '科技好物', email: 'taylor@example.com' },
-  { id: 'd3', name: 'Nora Patel', handle: '@noraskincare', platform: 'Instagram', followers: '92K', country: '英国', niche: '护肤生活', email: 'nora@example.com' },
-  { id: 'd4', name: 'Elena Ruiz', handle: '@elenaeveryday', platform: 'Instagram', followers: '54K', country: '美国', niche: '生活方式', email: 'elena@example.com' },
-  { id: 'd5', name: 'Jordan Lee', handle: '@jordanmakes', platform: 'TikTok', followers: '143K', country: '美国', niche: '创意工具', email: 'jordan@example.com' },
-  { id: 'd6', name: 'Sophie Woods', handle: '@sophietravels', platform: 'TikTok', followers: '63K', country: '英国', niche: '旅行户外', email: 'sophie@example.com' },
-  { id: 'd7', name: 'Morgan Vale', handle: '@morganminimal', platform: 'YouTube', followers: '208K', country: '加拿大', niche: '效率生活', email: 'morgan@example.com' }
+  { id: 'd1', name: 'Marques Brownlee', handle: '@MKBHD', platform: 'YouTube', followers: '待核实', sizeBand: '10万及以上', country: '美国', niche: '科技测评', email: 'mkbhd@example.com', profileUrl: 'https://www.youtube.com/@MKBHD' },
+  { id: 'd2', name: 'Austin Evans', handle: '@austinevans', platform: 'YouTube', followers: '待核实', sizeBand: '10万及以上', country: '美国', niche: '科技好物', email: 'austinevans@example.com', profileUrl: 'https://www.youtube.com/@austinevans' },
+  { id: 'd3', name: 'The Anna Edit', handle: '@theannaedit', platform: 'Instagram', followers: '待核实', sizeBand: '10万及以上', country: '英国', niche: '美妆生活', email: 'theannaedit@example.com', profileUrl: 'https://www.instagram.com/theannaedit/' },
+  { id: 'd4', name: 'Marques Brownlee', handle: '@mkbhd', platform: 'Instagram', followers: '待核实', sizeBand: '10万及以上', country: '美国', niche: '科技生活', email: 'mkbhd.ig@example.com', profileUrl: 'https://www.instagram.com/mkbhd/' },
+  { id: 'd5', name: 'Emily Mariko', handle: '@emilymariko', platform: 'TikTok', followers: '待核实', sizeBand: '10万及以上', country: '美国', niche: '美食生活', email: 'emilymariko@example.com', profileUrl: 'https://www.tiktok.com/@emilymariko' },
+  { id: 'd6', name: 'Anna Sitar', handle: '@annaxsitar', platform: 'TikTok', followers: '待核实', sizeBand: '10万及以上', country: '美国', niche: '生活方式', email: 'annaxsitar@example.com', profileUrl: 'https://www.tiktok.com/@annaxsitar' },
+  { id: 'd7', name: 'Linus Tech Tips', handle: '@LinusTechTips', platform: 'YouTube', followers: '待核实', sizeBand: '10万及以上', country: '加拿大', niche: '科技测评', email: 'linustechtips@example.com', profileUrl: 'https://www.youtube.com/@LinusTechTips' }
 ];
+
+function safeProfileUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && ['www.youtube.com', 'www.instagram.com', 'www.tiktok.com'].includes(url.hostname) ? url.href : '';
+  } catch { return ''; }
+}
 
 let discoveryCriteria = null;
 const originalCreators = creators;
@@ -40,7 +47,7 @@ function sampleMatches() {
   return discoverySamples.filter(c =>
     (d.platform === '不限' || c.platform === d.platform) &&
     (d.country === '不限' || c.country === d.country) &&
-    (d.size === '不限' || (d.size === '10万以下' ? parseInt(c.followers, 10) < 100 : parseInt(c.followers, 10) >= 100))
+    (d.size === '不限' || c.sizeBand === d.size)
   );
 }
 
@@ -59,7 +66,7 @@ function discoveryForm() {
       <label class="formfield">目标地区<select name="country">${options(['不限', '美国', '英国', '加拿大'], d.country)}</select></label>
       <label class="formfield">粉丝量级<select name="size">${options(['不限', '10万以下', '10万及以上'], d.size)}</select></label>
     </div>
-    <div class="search-integrity"><strong>当前为界面演示</strong><span>平台、地区和粉丝量级会筛选预置样例；文字要求暂不自动解析，也不会调用聚星。</span></div>
+    <div class="search-integrity"><strong>当前为界面演示</strong><span>平台、地区和演示量级会筛选预置样例；文字要求暂不自动解析，也不会调用聚星。</span></div>
     <div class="formactions"><button type="button" data-close>取消</button><button class="primary" type="submit">预览模拟结果 ↗</button></div>
   </form>`;
 }
@@ -68,13 +75,14 @@ function discoveryResults() {
   const d = discoveryCriteria;
   const cards = sampleMatches().map(c => {
     const exists = data.creators.some(x => x.project === d.project && x.platform === c.platform && x.handle.toLowerCase() === c.handle.toLowerCase());
+    const profileUrl = safeProfileUrl(c.profileUrl);
     return `<div class="sample-card"><i class="avatar">${esc(c.name[0])}</i><div class="sample-main">
       <strong>${esc(c.name)}</strong><small>${esc(c.handle)} · ${esc(c.platform)} · ${esc(c.country)}</small>
-      <p>${esc(c.niche)} <span>·</span> ${esc(c.followers)} 粉丝</p>
-    </div><button class="${exists ? '' : 'primary'}" data-add-sample="${c.id}" ${exists ? 'disabled' : ''}>${exists ? '已在名单' : '加入名单 ＋'}</button></div>`;
+      <p>${esc(c.niche)} <span>·</span> 粉丝数待接入</p>
+    </div><div class="sample-actions">${profileUrl ? `<a class="profile-link" href="${esc(profileUrl)}" target="_blank" rel="noopener noreferrer" aria-label="查看 ${esc(c.name)} 的 ${esc(c.platform)} 主页">查看主页 ↗</a>` : ''}<button class="${exists ? '' : 'primary'}" data-add-sample="${c.id}" ${exists ? 'disabled' : ''}>${exists ? '已在名单' : '加入名单 ＋'}</button></div></div>`;
   }).join('');
   return `<div class="criteria-box"><span>你的寻找要求</span><p>${esc(d.requirement)}</p><small>${esc(project(d.project)?.name || '项目')} · ${esc(d.platform)} · ${esc(d.country)} · ${esc(d.size)}</small></div>
-    <div class="results-head"><div><h3>样例达人 <span>${sampleMatches().length}</span></h3><p>预置模拟数据，非聚星搜索结果</p></div><button id="editDiscovery">修改条件</button></div>
+    <div class="results-head"><div><h3>样例达人 <span>${sampleMatches().length}</span></h3><p>公开主页仅供体验跳转；筛选结果及资料并非聚星推荐，请以达人主页为准</p></div><button id="editDiscovery">修改条件</button></div>
     <div class="result-list">${cards || '<div class="empty">没有符合条件的样例达人。放宽平台、地区或粉丝量级后再试。</div>'}</div>
     <div class="formactions"><button data-close>完成</button></div>`;
 }
