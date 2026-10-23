@@ -39,11 +39,20 @@ test('requests send credentials only to fixed Nox origin and do not follow redir
     calls++;
     assert.equal(url, NOX_ORIGIN + '/api/v1/creators/search');
     assert.equal(init.headers.Authorization, 'Bearer private-key');
-    assert.equal(init.redirect, 'error');
+    assert.equal(init.redirect, 'manual');
     return Response.json({ success: true, data: { items: [] }, credits: { used: 0, remaining: 50 } });
   });
   assert.equal(calls, 1); assert.deepEqual(result.items, []);
   assert.equal(JSON.stringify(result).includes('private-key'), false);
+});
+test('redirect responses are rejected without a second credentialed request', async () => {
+  let calls = 0;
+  await assert.rejects(noxRequest('private-key', '/api/v1/quota', undefined, async (url, init) => {
+    calls++;
+    assert.equal(init.redirect, 'manual');
+    return new Response(null, { status: 302, headers: { Location: 'https://example.com/' } });
+  }), error => error.status === 502);
+  assert.equal(calls, 1);
 });
 test('quota/auth/permission failures are distinguishable and never retried', async () => {
   for (const [code, expected] of [['INSUFFICIENT_CREDIT', 402], ['INVALID_API_KEY', 401], ['FORBIDDEN', 403]]) {
