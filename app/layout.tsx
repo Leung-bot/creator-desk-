@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "CreatorDesk · 红人营销工作台",
-  description: "连接聚星，发现适合项目的创作者。",
+  description: "团队共享达人档案、项目合作与沟通跟进。",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

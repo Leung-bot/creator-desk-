@@ -1,39 +1,33 @@
-# 聚星连接
+# CreatorDesk team CRM
 
-本版新增真实达人搜索、按需读取资料、主页跳转与加入本机项目名单。
-现有项目、名单和邮件草稿仍保存于浏览器；邮件发送仍为模拟。
+## Current scope
 
-## 运行方式
+- Shared D1 records: members, creators, projects, creator/project relationships, manual communication activities, audit events.
+- Sites sign-in supplies identity. The current Site owner email is the initial administrator; no anonymous access or public self-enrollment.
+- Approved members sign in with individual accounts. Site audience access and application membership are separate gates. The Site remains owner-private until its owner explicitly changes sharing.
+- Admins manage members and all records, export and delete. Members read team records and edit their own assigned records. Viewers read only. Manual communication content is team-visible; no private-mail permission model is implied.
+- Each creator has a single shared profile and independent per-project status, quote, owner and followup date.
+- Do-not-contact clears followups and prevents new outbound manual records; only admins may unblock with a reason. It does not control mail sent outside this application.
+- Stale writes are rejected with version checks. Import deduplicates across the team by normalized account, profile URL and email. Shared emails should be reviewed as one existing profile for this first version.
+- CSV import (UTF-8, <=1000 rows per file / 100 per request); filtered CSV export and admin JSON backup export. CSV export neutralizes spreadsheet formulas. Legacy browser profiles can be explicitly imported; seeded example records are excluded. Legacy projects/messages are not automatically migrated.
+- Communication entries are append-only manual records with happened-at and created-at times. Entering a project reply marks pending review, without assuming interest or cooperation.
 
-网站从静态站迁移至 Sites Vinext 服务端。Sites Worker 不能启动 Node CLI
-子进程，所以服务端 HTTP 适配器遵循官方 `@noxinfluencer/cli@0.5.11`
-实际验证过的接口协议。Skill 本身是给开发代理使用的操作说明，
-不在浏览器中执行。没有重新分发聚星 CLI 的源码。
+## Mail integration boundary
 
-运行凭证通过 Sites 的秘密环境变量 `NOXINFLUENCER_API_KEY` 配置。
-不放入源码、前端、Git 或浏览器存储。上线时保持原有 owner-private 访问范围。
-API 要求 Sites 登录身份；收费 POST 操作校验同源请求。
-本版复用了已经保存在本机、并通过 CLI 额度查询验证的授权。
-更换聚星账号需管理员完成官方登录授权并更新此运行密钥后重新部署。
-页面“聚星账号后台”只是官方管理入口，不会自动替换服务端授权。
+Feishu mail is NOT connected. There is no real email sending, receiving, open tracking or background synchronization. The settings page explains connection prerequisites. Do not enter API credentials into the UI.
 
-## 已验证协议
+`crm_activities.source` and `external_id` reserve a provider-neutral, unique message identity for later authorized synchronization. Future work must add encrypted server-side mailbox authorization, per-mailbox content permissions, synchronization cursors and retry/deduplication, and validate actual Feishu API support. Email is written by humans.
 
-- `GET /api/v1/quota`：当前额度
-- `GET /api/v1/pricing/tools`：实时单价
-- `POST /api/v1/creators/search`：平台、关键词数组、地区数组、粉丝范围
-- `GET /api/v1/creators/{opaque_id}/profile`：完整名称、账号和主页链接
+## Creator discovery
 
-搜索按实际返回人数收费；界面仅开放 5 或 10 条结果，不自动重试或翻页。
-搜索结果名称脱敏，不根据不透明 ID 猜测主页。用户点击“读取资料”
-才调用资料查询；资料已读后直接打开主页，不重复扣资料费。
-不查询可见联系邮箱、不调用发送接口。
+Nox search is paused: its API returns HTTP 410 and no upstream request. Prior adapter source is retained for potential future work, but is not loaded by the new UI.
 
-关键词、平台、地区、粉丝范围及邮箱信号参与搜索。补充文字仅保存在
-本机名单备注，不自动解析成聚星条件。未知数据按未知展示。
+## Storage and deployment
 
-## 校验
+The `.openai/hosting.json` D1 binding is `DB`; schema and schema-only migrations are tracked under `db/` and `drizzle/`. Sites provisions the database and applies migrations when publishing. Local and hosted databases are separate. Backups can be exported by an administrator; this version does not implement scheduled backups or backup restore UI.
 
-`node --test tests/nox.test.mjs` 检查参数上限、错误分类、敏感字段隔离、
-外链校验与官方返回字段映射。构建使用 Sites 的 `build-site.mjs`。
-真实数据的 CLI 搜索及资料读取仅用于有界集成验证，额度由聚星计费。
+Development sign-in uses the starter's local mock user `seedy@sites.test`; to test locally, add that user to the local database only, never to production implicitly. Production identity is supplied by Sites, not client request body.
+
+## Verification
+
+Run `node --test tests/crm.test.mjs` for permissions, deduplication, independent project records, optimistic writes, no-contact restrictions, export/deletion and CSV import behavior. Run `npm run db:generate` after schema changes, inspect generated migration, and build through the Sites helper.

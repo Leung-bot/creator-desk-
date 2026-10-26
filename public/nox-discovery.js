@@ -55,13 +55,13 @@ creators = function () {
   </section>`;
   return baseCreators().replace('<div class="toolbar">', banner + '<div class="toolbar">');
 };
-function defaultNoxCriteria() {
-  const p = project(projectFilter) || data.projects[0];
-  return { project: p?.id || '', platform: ['YouTube','Instagram','TikTok'].includes(p?.platform) ? p.platform : 'YouTube', requirement: '', keywords: '', country: ['美国','英国','加拿大'].includes(p?.market) ? p.market : '不限', size: '不限', count: '5', hasEmail: false };
+function defaultNoxCriteria(projectId = projectFilter) {
+  const p = project(projectId) || data.projects[0];
+  return { project: p?.id || '', platform: ['YouTube','Instagram','TikTok'].includes(p?.platform) ? p.platform : 'YouTube', requirement: '', keywords: '', keywordMatch: 'any', excludeKeywords: '', accurate: '0', avgViewMin: '', publishedWithinDays: '不限', excludeOfficial: false, country: ['美国','英国','加拿大'].includes(p?.market) ? p.market : '不限', size: '不限', count: '5', hasEmail: false, ...(data.searchRules?.[p?.id] || {}) };
 }
 function captureNoxForm() {
   const f = $('#noxSearchForm');
-  if (f) noxCriteria = { ...Object.fromEntries(new FormData(f)), hasEmail: f.elements.hasEmail.checked };
+  if (f) noxCriteria = { ...Object.fromEntries(new FormData(f)), hasEmail: f.elements.hasEmail.checked, excludeOfficial: f.elements.excludeOfficial.checked };
 }
 function noxConnectionNotice() {
   if (noxConnection.connected) return '';
@@ -72,26 +72,48 @@ function noxConnectionNotice() {
 function noxSearchForm() {
   const d = noxCriteria;
   return `${noxConnectionNotice()}<form id="noxSearchForm" class="discovery-form">
+    <div class="nox-rule-intro"><strong>项目找达人规则</strong><span>把常用条件保存下来，下次可直接复用。</span></div>
     <div class="discovery-fields">
       <label class="formfield">归入项目<select name="project" required>${projectOptions(d.project, false)}</select></label>
       <label class="formfield">平台<select name="platform">${options(['YouTube','Instagram','TikTok'], d.platform)}</select></label>
     </div>
     <label class="formfield">内容关键词 <span class="required">必填</span><input name="keywords" value="${esc(d.keywords)}" required maxlength="300" placeholder="例如：projector, home theater"></label>
-    <p class="field-help">多个关键词用逗号分隔；匹配其中任意一个。海外内容可使用当地语言关键词。</p>
+    <p class="field-help">多个关键词用逗号分隔；海外内容可使用当地语言关键词。</p>
+    <div class="discovery-fields">
+      <label class="formfield">关键词关系<select name="keywordMatch"><option value="any" ${d.keywordMatch !== 'all' ? 'selected' : ''}>匹配任意一个</option><option value="all" ${d.keywordMatch === 'all' ? 'selected' : ''}>必须全部匹配</option></select></label>
+      <label class="formfield">语义匹配强度<select name="accurate"><option value="0" ${!d.accurate || d.accurate === '0' ? 'selected' : ''}>关闭</option><option value="0.6" ${d.accurate === '0.6' ? 'selected' : ''}>较精准 · 0.6</option><option value="0.8" ${d.accurate === '0.8' ? 'selected' : ''}>更严格 · 0.8</option></select></label>
+    </div>
+    <label class="formfield">排除内容词<input name="excludeKeywords" value="${esc(d.excludeKeywords || '')}" maxlength="300" placeholder="例如：gaming, giveaway"></label>
+    <p class="field-help">排除词直接参与聚星搜索，不会在结果返回后才隐藏。</p>
     <div class="discovery-fields">
       <label class="formfield">达人所在地区<select name="country">${options(['不限','美国','英国','加拿大','澳大利亚','德国','法国','日本'], d.country)}</select></label>
       <label class="formfield">粉丝量级<select name="size">${options(['不限','10万以下','10万及以上'], d.size)}</select></label>
     </div>
+    <div class="discovery-fields">
+      <label class="formfield">最低平均播放<input name="avgViewMin" type="number" min="0" max="1000000000" step="1" value="${esc(d.avgViewMin || '')}" placeholder="不限"></label>
+      <label class="formfield">近期活跃<select name="publishedWithinDays">${options(['不限','30','90','180'], d.publishedWithinDays || '不限')}</select></label>
+    </div>
+    <p class="field-help">平均播放按聚星的近期内容数据筛选；活跃天数指最近有发布内容。</p>
     <label class="formfield">补充筛选要求 <span class="optional">供人工审核</span><textarea name="requirement" maxlength="1200" placeholder="例如：适合推广投影仪，优先居家使用场景，预算 $800 以内…">${esc(d.requirement)}</textarea></label>
-    <p class="field-help">预算、合作形式等要求会保留到名单备注，暂不参与自动筛选。</p>
-    <div class="nox-search-options"><label><input name="hasEmail" type="checkbox" ${d.hasEmail ? 'checked' : ''}> 仅看有邮箱信号的达人</label>
+    <p class="field-help">预算、内容风格等要求会保留到名单备注，仍需人工看主页确认。</p>
+    <div class="nox-search-options"><label><input name="hasEmail" type="checkbox" ${d.hasEmail ? 'checked' : ''}> 仅看有邮箱信号的达人</label><label><input name="excludeOfficial" type="checkbox" ${d.excludeOfficial ? 'checked' : ''}> 排除品牌与明星账号</label>
       <label>返回数量 <select name="count">${options(['5','10'], String(d.count))}</select> 位</label></div>
     <div class="search-integrity"><strong>费用透明</strong><span>搜索按实际返回人数计费：${noxPrice(noxConnection.searchPrice)} / 位。邮箱信号不代表已获取邮箱；读取达人资料另计费用。</span></div>
     <div class="nox-alert error" id="noxFormError" role="alert" ${noxError ? '' : 'hidden'}>${esc(noxError)}</div>
-    <div class="formactions"><button type="button" data-close>取消</button><button class="primary" type="submit" ${!noxConnection.connected || noxBusy ? 'disabled' : ''}>${noxBusy ? '正在搜索…' : '搜索真实达人 ↗'}</button></div>
+    <div class="formactions nox-rule-actions"><span class="hint">${data.searchRules?.[d.project] ? '已保存该项目规则' : '尚未保存规则'} · 保存在当前浏览器</span><button type="button" id="saveNoxRule">保存项目规则</button><button class="primary" type="submit" ${!noxConnection.connected || noxBusy ? 'disabled' : ''}>${noxBusy ? '正在搜索…' : '搜索真实达人 ↗'}</button></div>
   </form>`;
 }
 function sameNox(c, x) { return c.noxId && c.noxId === x.noxId; }
+function appliedNoxFilters(d) {
+  const parts = [d.keywordMatch === 'all' ? '全部关键词' : '任意关键词'];
+  if (d.excludeKeywords?.trim()) parts.push(`排除：${d.excludeKeywords.trim()}`);
+  if (d.accurate && d.accurate !== '0') parts.push(`语义强度 ${d.accurate}`);
+  if (d.avgViewMin) parts.push(`均播 ≥ ${noxNumber(Number(d.avgViewMin))}`);
+  if (d.publishedWithinDays && d.publishedWithinDays !== '不限') parts.push(`近 ${d.publishedWithinDays} 天发布`);
+  if (d.excludeOfficial) parts.push('排除品牌与明星');
+  if (d.hasEmail) parts.push('有邮箱信号');
+  return parts.join(' · ');
+}
 function noxResultsView() {
   const d = noxCriteria, result = noxResults;
   const cards = result.items.map((c, i) => {
@@ -109,7 +131,7 @@ function noxResultsView() {
       <button data-nox-add="${i}" class="${exists ? '' : 'primary'}" ${exists ? 'disabled' : ''}>${exists ? '已在名单' : '加入名单 ＋'}</button>
     </div></div>`;
   }).join('');
-  return `<div class="criteria-box"><span>本次搜索</span><p>${esc(d.keywords)}</p><small>${esc(d.platform)} · ${esc(d.country)} · ${esc(d.size)} · ${esc(project(d.project)?.name || '')}</small></div>
+  return `<div class="criteria-box"><span>本次搜索</span><p>${esc(d.keywords)}</p><small>${esc(d.platform)} · ${esc(d.country)} · ${esc(d.size)} · ${esc(project(d.project)?.name || '')}</small><small class="nox-applied-filters">${esc(appliedNoxFilters(d))}</small></div>
     <div class="results-head"><div><h3>聚星达人 <span>${result.items.length}</span></h3><p>本次搜索消耗 ${noxPrice(result.credits?.used)}</p></div><button id="editNoxSearch" ${noxReading !== null ? 'disabled' : ''}>修改条件</button></div>
     <p class="nox-result-note">名称由聚星脱敏展示。按需读取资料可获得完整名称和主页链接；结果仍需人工判断是否适合项目。</p>
     ${noxError ? `<div class="nox-alert error" role="alert">${esc(noxError)}</div>` : ''}
@@ -167,6 +189,13 @@ document.addEventListener('click', async e => {
   if (b.id === 'openNoxDiscovery') showNox(noxResults ? 'results' : 'form');
   if (b.id === 'noxSettingsButton') showNoxSettings();
   if (b.id === 'checkNox') refreshNox();
+  if (b.id === 'saveNoxRule') {
+    captureNoxForm();
+    if (!noxCriteria.keywords?.trim()) return toast('先填写内容关键词再保存规则');
+    data.searchRules ||= {};
+    data.searchRules[noxCriteria.project] = { ...noxCriteria };
+    save(); showNox(); toast('项目找达人规则已保存到当前浏览器');
+  }
   if (b.id === 'editNoxSearch') { noxError = ''; showNox(); }
   if (b.dataset.noxAdd !== undefined) {
     const c = noxResults.items[Number(b.dataset.noxAdd)], p = project(noxCriteria.project);
@@ -190,6 +219,13 @@ document.addEventListener('click', async e => {
       if ($('#modal').open) { $('#modal').close(); detail(c.id); }
       toast(`资料已读取，本次消耗 ${noxPrice(r.credits?.used)}`);
     } catch (err) { b.disabled = false; b.textContent = '重试读取资料'; toast(err.message); }
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.matches('#noxSearchForm select[name="project"]')) {
+    noxCriteria = defaultNoxCriteria(e.target.value);
+    noxError = '';
+    showNox();
   }
 });
 $('#modal').addEventListener('close', () => { $('#modal').classList.remove('discovery-dialog'); render(); });

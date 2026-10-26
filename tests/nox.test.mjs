@@ -11,6 +11,19 @@ test('search maps only supported criteria and caps chargeable result count', () 
   for (const invalid of [{ count: 100 }, { platform: 'shell' }, { keywords: '' }, { country: 'bogus' }])
     assert.throws(() => searchBody({ platform: 'YouTube', keywords: 'home', ...invalid }));
 });
+test('saved sourcing rules become explicit Nox filters, not free-text instructions', () => {
+  assert.deepEqual(searchBody({
+    platform: 'YouTube', keywords: 'projector,home theater', keywordMatch: 'all',
+    excludeKeywords: 'gaming，shorts', accurate: '0.6', avgViewMin: '10000',
+    publishedWithinDays: '90', excludeOfficial: true, count: 5
+  }), {
+    platform: 'youtube', keywords: ['projector', 'home theater'], keyword_match: 'all',
+    exclude_keywords: ['gaming', 'shorts'], accurate: 0.6, avg_view_min: 10000,
+    published_within_days: 90, channel_type_infos: ['no_official'], page_size: 5, page_num: 1
+  });
+  for (const patch of [{ keywordMatch: 'maybe' }, { accurate: '60' }, { avgViewMin: '-1' }, { publishedWithinDays: '999' }])
+    assert.throws(() => searchBody({ platform: 'YouTube', keywords: 'projector', ...patch }));
+});
 test('unknown metrics remain unknown; masked names and opaque IDs are preserved', () => {
   const c = normalizeCreator({ id: 'opaque_123', nickname: 'Pro***ews', followers: 113000, avg_views: null, tags: ['projector'], country: 'US', has_email: null }, 'YouTube');
   assert.equal(c.noxId, 'opaque_123'); assert.equal(c.name, 'Pro***ews');
