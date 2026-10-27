@@ -43,3 +43,12 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Hallmark local design inspection
+/.hallmark/preview/
+/.hallmark/before/
+/.hallmark/after/
+/.hallmark/screens/
+/.hallmark/before.json
+/.hallmark/before.txt
+/.hallmark/compare.html

@@ -1,0 +1,9 @@
+{
+  "mode":"redesign","depth":"full","scope":"app","genre":"modern-minimal","theme":"brand",
+  "evidence":[{"file":"public/style.css","line":1,"fact":"Brand green #227957, system sans, sidebar shell"},{"file":"public/crm.js","line":3,"fact":"Five team workspace screens plus creator detail"},{"file":"public/workspace.html","line":3,"fact":"Private workspace, shared DB, Feishu disconnected"}],
+  "preserve":["CreatorDesk name and green","all controls, forms, routes and data handlers","existing account and database boundaries","all disclosure and consent text"],
+  "introduce":["centralized design tokens","SVG utility icon set","aligned labeled filters","divided stat row","project ledger layout","responsive detail timeline"],
+  "material":{"real":["existing functional CRM","existing API state and empty states"],"pictures":[],"absent":["invented metrics","stock creator portraits","quotes","new product claims"]},
+  "userTone":"高效克制，表格清楚、操作集中",
+  "baseline":{"floor":120,"reflex":119,"warnings":18,"render":"unavailable: puppeteer-core missing"}
+}

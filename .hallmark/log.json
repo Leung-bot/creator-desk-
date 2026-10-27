@@ -1,0 +1,37 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "axes": [
+   "sage-neutral",
+   "system-sans",
+   "green"
+  ],
+  "hero": "none: app",
+  "nav": "kept sidebar; horizontal mobile navigation",
+  "footer": "none: app",
+  "imagery": "actual source-rendered app snapshots",
+  "photos": [],
+  "entry": "public/workspace.html",
+  "fingerprint": "creator-ledger-followup-timeline",
+  "sections": [
+   "overview",
+   "creators",
+   "projects",
+   "followups",
+   "detail",
+   "settings"
+  ],
+  "signature": "follow-up ledger and creator communication timeline",
+  "waived": [
+   "16: existing asynchronous status feedback preserved"
+  ],
+  "prompt": "优化内部达人营销系统，高效克制，表格清楚、操作集中",
+  "review": "subagent; 2 findings resolved",
+  "sweep": "0 FAIL, 0 open REFLEX; 10 business tests pass",
+  "date": "2026-10-27"
+ }
+]
