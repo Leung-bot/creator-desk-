@@ -164,3 +164,14 @@ dialog::backdrop{background:var(--color-backdrop)}
  .member-list th:first-child,.member-list td:first-child{position:sticky;left:0;background:var(--color-surface);z-index:var(--z-base)}
  .member-list th:last-child,.member-list td:last-child{position:sticky;right:0;background:var(--color-surface);z-index:var(--z-base)}
 }
+
+/* Follow-up controls share one grid and one outer height. */
+.top-filter{display:grid;grid-template-columns:minmax(0,1fr) 200px;align-items:start;gap:var(--space-md)}
+.followup-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:var(--control-height);min-width:0;border:1px solid var(--color-field-edge);border-radius:var(--radius-control);background:var(--color-surface)}
+.followup-tabs .filter-pill{width:100%;height:calc(var(--control-height) - 2px);min-height:0;min-width:0;padding:0 var(--space-xs);border:0;border-right:1px solid var(--color-rule);border-radius:0;background:transparent;font-variant-numeric:tabular-nums}
+.followup-tabs .filter-pill:first-child{border-radius:calc(var(--radius-control) - 1px) 0 0 calc(var(--radius-control) - 1px)}
+.followup-tabs .filter-pill:last-child{border-right:0;border-radius:0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0}
+.followup-tabs .filter-pill.active{background:var(--color-accent-soft);color:var(--color-accent);font-weight:var(--weight-strong)}
+.followup-tabs .filter-pill:focus-visible{outline-offset:-3px}
+.top-filter>select{width:100%;min-width:0;height:var(--control-height);margin:0}
+@media(max-width:600px){.top-filter{grid-template-columns:minmax(0,1fr);gap:var(--space-sm)}.top-filter>select{width:100%;margin:0}.followup-tabs .filter-pill{font-size:var(--text-sm)}}
