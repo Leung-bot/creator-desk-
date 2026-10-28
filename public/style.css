@@ -4,7 +4,7 @@
 /* Hallmark · reworded "把每次沟通，都跟进到位。" to "工作概览" · 19 replaces a figurative heading with the screen's job */
 /* Hallmark · reworded "CREATOR RELATIONSHIPS, SIMPLIFIED" to "" · 54 removes the eyebrow, native headings remain */
 /* Hallmark · answered F5 · SVG activity markers use plain ink without a colored coin */
-@import "./tokens.css";
+@import "./tokens.css?v=select3";
 @import "./base.css";
 button{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs);min-height:var(--control-height);padding:var(--space-xs) var(--space-md);border:1px solid var(--color-rule-strong);border-radius:var(--radius-control);background:var(--color-surface);color:var(--color-ink);font-size:var(--text-sm);font-weight:var(--weight-medium);line-height:1.4;white-space:nowrap}
 button.primary{background:var(--color-accent);color:var(--color-accent-ink);border-color:var(--color-accent)}
@@ -78,9 +78,12 @@ p.sub{font-size:var(--text-sm);line-height:1.8;color:var(--color-muted);max-widt
 #toast{position:fixed;inset:auto var(--space-lg) var(--space-lg) auto;max-width:calc(100% - var(--space-2xl));padding:var(--space-sm) var(--space-md);background:var(--color-ink);color:var(--color-accent-ink);border-radius:var(--radius-control);font-size:var(--text-sm);line-height:1.7;opacity:0;pointer-events:none;z-index:var(--z-toast)}
 #toast.show{opacity:1}
 .hide{display:none!important}
-@media(hover:hover){button:not(:disabled):hover{background:var(--color-paper-2)}button.primary:not(:disabled):hover{background:var(--color-accent-hover)}.textbtn:not(:disabled):hover{background:transparent;text-decoration:underline}.logo:hover{color:var(--color-accent)}nav button:not(:disabled):hover{background:var(--color-paper-3)}nav button.active:not(:disabled):hover{background:var(--color-accent-soft)}input:not(:disabled):hover,select:not(:disabled):hover,textarea:not(:disabled):hover{background:var(--color-paper)}}
+@media(hover:hover){button:not(:disabled):hover{background:var(--color-paper-2)}button.primary:not(:disabled):hover{background:var(--color-accent-hover)}.textbtn:not(:disabled):hover{background:transparent;text-decoration:underline}.logo:hover{color:var(--color-accent)}nav button:not(:disabled):hover{background:var(--color-paper-3)}nav button.active:not(:disabled):hover{background:var(--color-accent-soft)}input:not(:disabled):hover,select:not(:disabled):hover,textarea:not(:disabled):hover{background-color:var(--color-paper)}}
 @media(max-width:1000px){.sync-state{display:none}.heading{align-items:flex-start}.heading .actions{justify-content:flex-end}.demo{display:none}}
 @media(max-width:760px){aside{position:static;width:100%;padding:var(--space-md);border-right:0;border-bottom:1px solid var(--color-rule);background:var(--color-surface)}.logo{font-size:var(--text-lg);padding:0}.workspace,.navlabel,.sidefoot{display:none}nav{display:flex;overflow-x:auto;gap:var(--space-xs);margin-top:var(--space-md);scrollbar-width:thin}nav button{width:auto;min-width:fit-content;padding:var(--space-xs) var(--space-sm);font-size:var(--text-sm);gap:var(--space-xs);min-height:44px}nav button .icon{width:16px;height:16px}main{margin:0}header{font-size:var(--text-xs)}header>span{min-width:0;overflow-wrap:anywhere}.header-actions{gap:var(--space-xs)}.header-actions .textbtn{font-size:var(--text-xs)}#app{padding-top:var(--space-lg)}.heading{flex-wrap:wrap;gap:var(--space-md);margin-bottom:var(--space-lg)}h1{font-size:var(--text-2xl)}.heading .actions{justify-content:flex-start}.panel{padding:var(--space-md)}.panelhead{gap:var(--space-sm);margin-bottom:var(--space-md)}.notice{padding:var(--space-sm)}.panelhead h2{font-size:var(--text-md)}.empty-block{min-height:200px;padding:var(--space-lg) var(--space-xs)}#toast{inset:auto var(--space-md) var(--space-md) var(--space-md);max-width:none}}
 
 .nav-hint{display:none}
 @media(max-width:760px){.nav-hint{display:block;margin-top:var(--space-xs);font-size:var(--text-xs);color:var(--color-muted)}}
+
+/* Keep native select behavior; normalize text and chevron insets. */
+select:not([multiple]){-webkit-appearance:none;appearance:none;padding-left:var(--space-md);padding-right:calc(var(--space-xl) + var(--space-xs));background-image:var(--select-chevron);background-repeat:no-repeat;background-position:right var(--space-md) center;background-size:16px 16px;text-overflow:ellipsis}
