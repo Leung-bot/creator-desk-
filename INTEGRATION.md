@@ -14,9 +14,9 @@
 
 ## Mail integration boundary
 
-Feishu mail is NOT connected. There is no real email sending, receiving, open tracking or background synchronization. The settings page explains connection prerequisites. Do not enter API credentials into the UI.
+Feishu mail is NOT connected. Gmail has a native OAuth/API integration in `lib/gmail.mjs`, `lib/mail.mjs` and `app/api/mail/[operation]/route.ts`. Google client credentials still need to be configured and each mailbox owner must consent before real mail can be accessed or sent. See `GMAIL_SETUP.md` for configuration, endpoints and verification limits. Do not enter API credentials into the UI.
 
-`crm_activities.source` and `external_id` reserve a provider-neutral, unique message identity for later authorized synchronization. Future work must add encrypted server-side mailbox authorization, per-mailbox content permissions, synchronization cursors and retry/deduplication, and validate actual Feishu API support. Email is written by humans.
+Gmail tokens, message payloads and system drafts are encrypted at rest. Each member can access only their own mailbox content, including administrators. Gmail data is stored separately from team-visible manual `crm_activities` and excluded from team exports. Mail synchronization matches existing creator emails and preserves cursor/idempotence; sent messages require human composition and a preview/confirmation. Opening the Site advances sync every two minutes; there is no closed-page background worker, real-time push or open tracking. Incoming replies are not automatically classified as cooperation. Incoming attachments up to 8MB can be downloaded; sending attachments or complex HTML is done in Gmail and synchronized afterward.
 
 ## Creator discovery
 

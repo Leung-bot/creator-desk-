@@ -30,3 +30,24 @@ export const activities = sqliteTable('crm_activities', {
 export const audit = sqliteTable('crm_audit', {
   id:text('id').primaryKey(),actorId:text('actor_id').notNull(),action:text('action').notNull(),entityType:text('entity_type').notNull(),entityId:text('entity_id').notNull(),summary:text('summary').notNull(),createdAt:text('created_at').notNull()
 });
+export const mailboxes = sqliteTable('crm_mailboxes', {
+  id:text('id').primaryKey(), ownerId:text('owner_id').notNull().references(()=>members.id), provider:text('provider').notNull().default('gmail'),
+  email:text('email').notNull(), tokenCipher:text('token_cipher').notNull(), scopes:text('scopes').notNull(), status:text('status').notNull().default('connected'),
+  lastSync:text('last_sync'), syncCursor:text('sync_cursor'), syncLock:text('sync_lock'), syncLockUntil:integer('sync_lock_until').notNull().default(0),
+  lastError:text('last_error').notNull().default(''), createdAt:text('created_at').notNull(), updatedAt:text('updated_at').notNull()
+},t=>[uniqueIndex('crm_mailbox_owner_provider').on(t.ownerId,t.provider),uniqueIndex('crm_mailbox_account').on(t.provider,t.email)]);
+export const mailOAuthStates = sqliteTable('crm_mail_oauth_states', {
+  stateHash:text('state_hash').primaryKey(), ownerId:text('owner_id').notNull().references(()=>members.id), verifierCipher:text('verifier_cipher').notNull(),
+  scopes:text('scopes').notNull(), expiresAt:integer('expires_at').notNull()
+});
+export const mailMessages = sqliteTable('crm_mail_messages', {
+  id:text('id').primaryKey(), mailboxId:text('mailbox_id').notNull().references(()=>mailboxes.id,{onDelete:'cascade'}),
+  creatorId:text('creator_id').notNull().references(()=>creators.id,{onDelete:'cascade'}), providerId:text('provider_id').notNull(),threadId:text('thread_id').notNull(),
+  kind:text('kind').notNull(), payloadCipher:text('payload_cipher').notNull(), occurredAt:text('occurred_at').notNull(), handledAt:text('handled_at'), createdAt:text('created_at').notNull()
+},t=>[uniqueIndex('crm_mail_message_unique').on(t.mailboxId,t.providerId,t.creatorId),index('crm_mail_message_time').on(t.mailboxId,t.occurredAt)]);
+export const mailDrafts = sqliteTable('crm_mail_drafts', {
+  id:text('id').primaryKey(), mailboxId:text('mailbox_id').notNull().references(()=>mailboxes.id,{onDelete:'cascade'}),
+  creatorId:text('creator_id').notNull().references(()=>creators.id,{onDelete:'cascade'}), projectId:text('project_id').references(()=>projects.id),
+  replyId:text('reply_id').references(()=>mailMessages.id,{onDelete:'set null'}), payloadCipher:text('payload_cipher').notNull(),status:text('status').notNull().default('draft'),
+  externalId:text('external_id'),lastError:text('last_error').notNull().default(''),version:integer('version').notNull().default(1),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()
+},t=>[index('crm_mail_draft_box').on(t.mailboxId,t.updatedAt)]);
