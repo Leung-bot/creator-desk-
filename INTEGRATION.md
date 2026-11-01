@@ -30,4 +30,4 @@ Development sign-in uses the starter's local mock user `seedy@sites.test`; to te
 
 ## Verification
 
-Run `node --test tests/crm.test.mjs` for permissions, deduplication, independent project records, optimistic writes, no-contact restrictions, export/deletion and CSV import behavior. Run `npm run db:generate` after schema changes, inspect generated migration, and build through the Sites helper.
+Run `node --test tests/*.test.mjs` for permissions, deduplication, independent project records, optimistic writes, no-contact restrictions, export/deletion, Gmail request and recovery behavior, and browser filtering/import/pagination regressions. The tests use in-memory data and simulated provider responses; they do not access a real mailbox. Run `npm run db:generate` after schema changes, inspect generated migration, and build through the Sites helper.

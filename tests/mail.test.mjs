@@ -23,6 +23,18 @@ async function connect(actor = alice, send = true, email = 'alice-mail@gmail.com
   fake.profile = oldProfile;
   return result;
 }
+async function expireToken(actor = alice) {
+  const box = sqlite.prepare('SELECT * FROM crm_mailboxes WHERE owner_id=?').get(actor.id);
+  const saved = await unseal(box.token_cipher, config.encryptionKey, 'token:' + box.id);
+  const expired = await seal({ ...saved, expires_at: 0 }, config.encryptionKey, 'token:' + box.id);
+  sqlite.prepare('UPDATE crm_mailboxes SET token_cipher=? WHERE id=?').run(expired, box.id);
+}
+function pauseRefresh() {
+  let reached, release;
+  const started = new Promise(resolve => reached = resolve), gate = new Promise(resolve => release = resolve);
+  fake.token = async () => { reached(); await gate; return { access_token: 'renewed', expires_in: 3600 }; };
+  return { started, release };
+}
 const save = input => call(alice, 'draft-save', { creatorId, subject: 'A real human-written subject', body: 'Human-written outreach.', ...input });
 beforeEach(async () => {
   sqlite = new DatabaseSync(':memory:'); sqlite.exec('PRAGMA foreign_keys=ON');
@@ -117,6 +129,61 @@ test('sync pagination survives errors, retries without duplicates, and prevents 
   sqlite.prepare('UPDATE crm_mailboxes SET sync_lock_until=?').run(Date.now() + 90000);
   await reject(() => call(alice, 'sync'), 409);
 });
+test('sync skips missing and oversized individual messages and continues through the next page', async () => {
+  await connect(); const pages = [];
+  const gmail = new Gmail(config, async url => {
+    const parsed = new URL(url), providerId = parsed.pathname.split('/').at(-1);
+    if (providerId === 'messages') {
+      const page = parsed.searchParams.get('pageToken') || ''; pages.push(page);
+      return Response.json(page ? { messages: [{ id: 'last' }] } : { messages: ['large-read', 'gone', 'large-provider', 'first', 'second'].map(id => ({ id })), nextPageToken: 'page2' });
+    }
+    if (providerId === 'large-read') return new Response('x'.repeat(6_000_001));
+    if (providerId === 'gone' || providerId === 'large-provider') return Response.json({ error: { message: 'provider-only diagnostic' } }, { status: providerId === 'gone' ? 404 : 413 });
+    return Response.json(message(providerId));
+  });
+  const sync = () => mailOperation(db, alice, 'sync', {}, config, gmail);
+  const first = await sync();
+  assert.equal(first.imported, 2); assert.equal(first.skipped, 3); assert.equal(first.complete, false);
+  assert.equal(JSON.parse(sqlite.prepare('SELECT sync_cursor FROM crm_mailboxes').get().sync_cursor).pageToken, 'page2');
+  const last = await sync();
+  assert.equal(last.imported, 1); assert.equal(last.skipped, 0); assert.equal(last.complete, true);
+  assert.deepEqual(pages, ['', 'page2']);
+  assert.deepEqual((await call(alice, 'messages')).items.map(item => item.providerId).sort(), ['first', 'last', 'second']);
+  const box = sqlite.prepare('SELECT * FROM crm_mailboxes').get();
+  assert.equal(box.status, 'connected'); assert.equal(box.last_error, '');
+  assert.ok(!JSON.stringify(box).includes('provider-only diagnostic'));
+});
+for (const scenario of [
+  { name: 'server errors', status: 502, code: 'provider_error', fail: () => Response.json({ error: {} }, { status: 500 }) },
+  { name: 'network failures', status: 502, code: 'network_error', fail: () => { throw new Error('private network diagnostic'); } },
+  { name: 'expired authorization', status: 401, code: 'reauthorize', fail: () => Response.json({ error: {} }, { status: 401 }) },
+  { name: 'rate limits', status: 429, code: 'rate_limited', fail: () => Response.json({ error: {} }, { status: 429 }) },
+  { name: 'malformed provider JSON', status: 502, code: 'gmail_error', fail: () => new Response('{') },
+  { name: 'invalid message dates', status: 502, code: 'gmail_error', fail: () => Response.json(message('retry', { internalDate: 'invalid' })) },
+]) test('sync preserves the current page for retry after ' + scenario.name, async () => {
+  await connect(); let failing = true; const pages = [];
+  const gmail = new Gmail(config, async url => {
+    const parsed = new URL(url), providerId = parsed.pathname.split('/').at(-1);
+    if (providerId === 'messages') {
+      const page = parsed.searchParams.get('pageToken') || ''; pages.push(page);
+      return Response.json(page ? { messages: ['second', 'retry', 'last'].map(id => ({ id })) } : { messages: [{ id: 'first' }], nextPageToken: 'page2' });
+    }
+    if (providerId === 'retry' && failing) return scenario.fail();
+    return Response.json(message(providerId));
+  });
+  const sync = () => mailOperation(db, alice, 'sync', {}, config, gmail);
+  assert.equal((await sync()).complete, false);
+  const cursor = sqlite.prepare('SELECT sync_cursor FROM crm_mailboxes').get().sync_cursor;
+  await assert.rejects(sync, error => error instanceof GmailError && error.status === scenario.status && error.details.code === scenario.code);
+  const box = sqlite.prepare('SELECT * FROM crm_mailboxes').get();
+  assert.equal(box.sync_cursor, cursor); assert.equal(box.sync_lock, null); assert.equal(box.last_error, scenario.code);
+  failing = false;
+  if (scenario.code === 'reauthorize') await connect();
+  const recovered = await sync();
+  assert.equal(recovered.complete, true); assert.equal(recovered.skipped, 0);
+  assert.deepEqual(pages, ['', 'page2', 'page2']);
+  assert.deepEqual((await call(alice, 'messages')).items.map(item => item.providerId).sort(), ['first', 'last', 'retry', 'second']);
+});
 test('expired tokens refresh server-side and revoked grants demand reauthorization', async () => {
   await connect(); let box = sqlite.prepare('SELECT * FROM crm_mailboxes').get();
   const expired = await seal({ access_token: 'old', refresh_token: 'refresh', expires_at: 0 }, config.encryptionKey, 'token:' + box.id);
@@ -127,6 +194,33 @@ test('expired tokens refresh server-side and revoked grants demand reauthorizati
   fake.token = async () => { throw new GmailError('grant revoked', 401, 'reauthorize', 400); };
   await reject(() => call(alice, 'sync'), 401);
   assert.equal((await call(alice, 'status')).mailbox.status, 'reauthorize');
+});
+test('temporary token service failures keep the mailbox connected and recover on the saved page', async () => {
+  await connect(); let unavailable = true, refreshes = 0; const pages = [];
+  const gmail = new Gmail(config, async url => {
+    const parsed = new URL(url), providerId = parsed.pathname.split('/').at(-1);
+    if (parsed.hostname === 'oauth2.googleapis.com') {
+      refreshes++;
+      return unavailable ? Response.json({ error: 'temporarily_unavailable' }, { status: 503 }) : Response.json({ access_token: 'renewed', expires_in: 3600 });
+    }
+    if (providerId === 'messages') {
+      const page = parsed.searchParams.get('pageToken') || ''; pages.push(page);
+      return Response.json(page ? { messages: [{ id: 'second' }] } : { messages: [{ id: 'first' }], nextPageToken: 'page2' });
+    }
+    return Response.json(message(providerId));
+  });
+  const sync = () => mailOperation(db, alice, 'sync', {}, config, gmail);
+  assert.equal((await sync()).complete, false);
+  const cursor = sqlite.prepare('SELECT sync_cursor FROM crm_mailboxes').get().sync_cursor;
+  await expireToken();
+  await assert.rejects(sync, error => error instanceof GmailError && error.status === 502 && error.details.code === 'provider_error' && error.providerStatus === 503);
+  const box = sqlite.prepare('SELECT * FROM crm_mailboxes').get();
+  assert.equal(box.status, 'connected'); assert.equal(box.last_error, 'provider_error'); assert.equal(box.sync_cursor, cursor);
+  unavailable = false;
+  assert.equal((await sync()).complete, true); assert.equal(refreshes, 2);
+  assert.deepEqual(pages, ['', 'page2']);
+  assert.deepEqual((await call(alice, 'messages')).items.map(item => item.providerId).sort(), ['first', 'second']);
+  assert.equal((await call(alice, 'status')).mailbox.lastError, '');
 });
 test('saving drafts never sends; read-only grants and missing confirmation block delivery', async () => {
   await connect(); let sends = 0; fake.send = async () => { sends++; return { id: 'sent' }; };
@@ -146,6 +240,58 @@ test('DNC, changed recipient, record permissions and stale previews are rechecke
   await reject(() => call(alice, 'draft-send', { id: edited.id, version: edited.version, confirmed: true }), 403);
   await connect(charlie, true, 'charlie-mail@gmail.com');
   await reject(() => call(charlie, 'draft-save', { creatorId, subject: 'x', body: 'x' }), 403);
+});
+test('creator ownership transferred during token refresh blocks send without locking the draft', async () => {
+  await connect(); const draft = await save(); await expireToken();
+  let sends = 0; fake.send = async () => { sends++; return { id: 'sent' }; };
+  const refresh = pauseRefresh(), sending = call(alice, 'draft-send', { id: draft.id, version: draft.version, confirmed: true });
+  await refresh.started;
+  sqlite.prepare('UPDATE crm_creators SET owner_id=? WHERE id=?').run(charlie.id, creatorId);
+  refresh.release(); await reject(() => sending, 409);
+  assert.equal(sends, 0);
+  const blocked = (await call(alice, 'drafts')).items[0];
+  assert.equal(blocked.status, 'draft'); assert.equal(blocked.version, draft.version);
+  sqlite.prepare('UPDATE crm_creators SET owner_id=? WHERE id=?').run(alice.id, creatorId);
+  const edited = await save({ id: draft.id, version: draft.version, body: 'Editable after a blocked send.' });
+  assert.equal((await call(alice, 'draft-send', { id: edited.id, version: edited.version, confirmed: true })).sent, true);
+  assert.equal(sends, 1);
+});
+test('transferring the selected project link during refresh cannot use a different owned link to send', async () => {
+  await connect();
+  const selected = await operate(db, boss, 'project.save', { name: 'Selected project' }), other = await operate(db, boss, 'project.save', { name: 'Other project' });
+  const link = await operate(db, boss, 'link.save', { creator_id: creatorId, project_id: selected.id, owner_id: alice.id });
+  await operate(db, boss, 'link.save', { creator_id: creatorId, project_id: other.id, owner_id: alice.id });
+  sqlite.prepare('UPDATE crm_creators SET owner_id=? WHERE id=?').run(charlie.id, creatorId);
+  const draft = await save({ projectId: selected.id }); await expireToken();
+  let sends = 0; fake.send = async () => { sends++; return { id: 'sent' }; };
+  const refresh = pauseRefresh(), sending = call(alice, 'draft-send', { id: draft.id, version: draft.version, confirmed: true });
+  await refresh.started;
+  sqlite.prepare('UPDATE crm_links SET owner_id=? WHERE id=?').run(charlie.id, link.id);
+  refresh.release(); await reject(() => sending, 409);
+  assert.equal(sends, 0);
+  const blocked = (await call(alice, 'drafts')).items[0];
+  assert.equal(blocked.status, 'draft'); assert.equal(blocked.version, draft.version);
+  sqlite.prepare('UPDATE crm_links SET owner_id=? WHERE id=?').run(alice.id, link.id);
+  const edited = await save({ id: draft.id, version: draft.version, projectId: selected.id, body: 'Editable after a blocked send.' });
+  assert.equal((await call(alice, 'draft-send', { id: edited.id, version: edited.version, confirmed: true })).sent, true);
+  assert.equal(sends, 1);
+});
+test('an administrator demoted during refresh cannot send from stale administrative privileges', async () => {
+  await connect(boss, true, 'boss-mail@gmail.com');
+  const input = { creatorId, subject: 'Administrator outreach', body: 'Human-written outreach.' };
+  const draft = await call(boss, 'draft-save', input); await expireToken(boss);
+  let sends = 0; fake.send = async () => { sends++; return { id: 'sent' }; };
+  const refresh = pauseRefresh(), sending = call(boss, 'draft-send', { id: draft.id, version: draft.version, confirmed: true });
+  await refresh.started;
+  sqlite.prepare("UPDATE crm_members SET role='member' WHERE id=?").run(boss.id);
+  refresh.release(); await reject(() => sending, 409);
+  assert.equal(sends, 0);
+  const blocked = (await call(boss, 'drafts')).items[0];
+  assert.equal(blocked.status, 'draft'); assert.equal(blocked.version, draft.version);
+  sqlite.prepare("UPDATE crm_members SET role='admin' WHERE id=?").run(boss.id);
+  const edited = await call(boss, 'draft-save', { ...input, id: draft.id, version: draft.version, body: 'Editable after a blocked send.' });
+  assert.equal((await call(boss, 'draft-send', { id: edited.id, version: edited.version, confirmed: true })).sent, true);
+  assert.equal(sends, 1);
 });
 test('concurrent send and repeated clicks deliver only once; replies preserve threading and mark local handling', async () => {
   await connect(); await call(alice, 'sync'); const incoming = (await call(alice, 'messages')).items[0];

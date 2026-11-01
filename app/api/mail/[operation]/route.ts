@@ -6,7 +6,7 @@ import { handleMailRequest } from '../../../../lib/mail-http.mjs';
 export const dynamic = 'force-dynamic';
 async function handle(request: Request, context: { params: Promise<{ operation: string }> }) {
   try {
-    const runtime = env as unknown as Record<string, any>;
+    const runtime = env as unknown as Cloudflare.Env;
     if (!runtime.DB) return Response.json({ message: '团队数据库尚未就绪。' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     const actor = await authenticate(runtime.DB, await getChatGPTUser(), 'ngocvyngo794@gmail.com');
     return handleMailRequest(request, (await context.params).operation, { db: runtime.DB, actor, config: mailConfig(runtime, new URL(request.url).origin) });

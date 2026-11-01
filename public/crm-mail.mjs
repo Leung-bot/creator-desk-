@@ -31,11 +31,26 @@ export function createMailUI(h) {
     } catch (e) { error = e.message; }
     finally { loading = false; repaint(); }
   }
-  async function loadCreator(id) {
-    if (!box() || !status?.canConnect) return;
-    try { const result = await api('messages', { creatorId: id }); creatorMessages.set(id, result.items); for (const m of result.items) messageCache.set(m.id, m); }
-    catch (e) { creatorMessages.set(id, { error: e.message }); }
-    if (h.getView() === 'detail') h.render();
+  async function loadCreator(id, append = false) {
+    if (!id || !box() || !status?.canConnect) return;
+    const previous = creatorMessages.get(id);
+    if (append && (!previous || previous.loading || previous.nextOffset === null)) return;
+    const state = { items: previous?.items || [], nextOffset: append ? previous.nextOffset : null, loading: true, error: '' };
+    creatorMessages.set(id, state);
+    if (h.getView() === 'detail' && h.getSelectedId() === id) h.render();
+    try {
+      const result = await api('messages', { creatorId: id, offset: append ? state.nextOffset : 0 });
+      if (creatorMessages.get(id) !== state) return;
+      state.items = [...new Map((append ? [...state.items, ...result.items] : result.items).map(m => [m.id, m])).values()];
+      state.nextOffset = result.nextOffset ?? null;
+      for (const m of result.items) messageCache.set(m.id, m);
+    } catch (e) { if (creatorMessages.get(id) === state) state.error = e.message; }
+    finally {
+      if (creatorMessages.get(id) === state) {
+        state.loading = false;
+        if (h.getView() === 'detail' && h.getSelectedId() === id) h.render();
+      }
+    }
   }
   const connectButton = (send = false) => action(box() ? send ? '开通人工发送' : '重新授权' : '连接 Gmail', `data-mail="connect" ${send ? 'data-send="true"' : ''}`, true);
   function setup() {
@@ -62,7 +77,14 @@ export function createMailUI(h) {
   }
   function creatorPanel(c) {
     const messages = creatorMessages.get(c.id);
-    return `<section class="panel timeline"><div class="panelhead"><div><h2>你的 Gmail 往来</h2><p class="section-caption">原文仅你可见；团队沟通摘要请手工记录。</p></div>${connected() && c.email && editable(c) && !c.do_not_contact ? action('写邮件', `data-mail="compose" data-creator="${c.id}"`) : action('邮箱设置', 'data-nav="mail"')}</div>${!box() ? '<p class="hint">连接 Gmail 后，这里会显示你与这位达人的已同步往来。</p>' : !c.email ? '<p class="hint">先填写达人的联系邮箱，系统才可以匹配邮件。</p>' : messages?.error ? `<div class="notice error">${esc(messages.error)}</div>` : messages ? messages.map(row).join('') || '<p class="hint">暂无已同步往来。可以在邮件工作台同步邮件。</p>' : '<p class="hint">正在读取已同步往来…</p>'}</section>`;
+    let content = !box() ? '<p class="hint">连接 Gmail 后，这里会显示你与这位达人的已同步往来。</p>' : '<p class="hint">先填写达人的联系邮箱，系统才可以匹配邮件。</p>';
+    if (box() && c.email) {
+      const hasMore = messages?.nextOffset != null;
+      content = messages?.items.length ? messages.items.map(row).join('') : messages?.error ? '' : !messages || messages.loading ? '<p class="hint">正在读取已同步往来…</p>' : '<p class="hint">暂无已同步往来。可以在邮件工作台同步邮件。</p>';
+      if (messages?.error) content = `<div class="notice error">${esc(messages.error)} ${!hasMore ? action('重新加载', `data-mail="creator-reload" data-id="${c.id}"`) : ''}</div>` + content;
+      if (hasMore) content += `<div class="mail-more">${action(messages.loading ? '加载中…' : messages.error ? '重试加载更早邮件' : '加载更早邮件', `data-mail="creator-more" data-id="${c.id}" ${messages.loading ? 'disabled' : ''}`)}</div>`;
+    }
+    return `<section class="panel timeline"><div class="panelhead"><div><h2>你的 Gmail 往来</h2><p class="section-caption">原文仅你可见；团队沟通摘要请手工记录。</p></div>${connected() && c.email && editable(c) && !c.do_not_contact ? action('写邮件', `data-mail="compose" data-creator="${c.id}"`) : action('邮箱设置', 'data-nav="mail"')}</div>${content}</section>`;
   }
   function compose(cId = '', draft = null, reply = null) {
     if (!connected()) { toast('请先连接或重新授权 Gmail。'); h.go('mail'); return; }
@@ -80,20 +102,20 @@ export function createMailUI(h) {
   }
   function openMessage(m) {
     if (!m) return;
-    openModal(m.subject, `${creator(m.creatorId)?.name || '达人'} / ${m.kind === 'outbound' ? '已发出' : '收到'} / ${dateTime(m.occurredAt)}`, `<dl class="mail-envelope"><div><dt>发件人</dt><dd>${esc(m.from.join(', '))}</dd></div><div><dt>收件人</dt><dd>${esc(m.to.join(', '))}</dd></div>${m.cc.length ? `<div><dt>抄送</dt><dd>${esc(m.cc.join(', '))}</dd></div>` : ''}</dl><div class="mail-body">${esc(m.body || '这封邮件没有可显示的纯文本正文。')}</div>${m.truncated ? '<p class="note">正文较长，完整内容请在 Gmail 查看。</p>' : ''}${m.attachments.length ? `<div class="mail-attachments">${m.attachments.map(a => a.id && a.size <= 8000000 ? `<a class="record-link" href="/api/mail/attachment?${new URLSearchParams({ messageId: m.id, attachmentId: a.id })}">${glyph('data')}${esc(a.filename)} <span class="hint">${Math.ceil(a.size / 1024)} KB</span></a>` : `<span class="hint">${esc(a.filename)} / 请在 Gmail 打开</span>`).join('')}</div>` : ''}<div class="formactions"><a class="record-link" href="${esc(gmailLink(m))}" target="_blank" rel="noopener noreferrer">在 Gmail 打开 ${glyph('external')}</a>${m.kind === 'inbound' ? action(m.handledAt ? '标记为待处理' : '标记已处理', `data-mail="handled" data-id="${m.id}"`) : ''}${m.kind === 'inbound' && connected() && !creator(m.creatorId)?.do_not_contact && editable(creator(m.creatorId)) ? action('回复', `data-mail="reply" data-id="${m.id}"`, true) : ''}</div>`);
+    openModal(m.subject, `${creator(m.creatorId)?.name || '达人'} / ${m.kind === 'outbound' ? '已发出' : '收到'} / ${dateTime(m.occurredAt)}`, `<dl class="mail-envelope"><div><dt>发件人</dt><dd>${esc(m.from.join(', '))}</dd></div><div><dt>收件人</dt><dd>${esc(m.to.join(', '))}</dd></div>${m.cc.length ? `<div><dt>抄送</dt><dd>${esc(m.cc.join(', '))}</dd></div>` : ''}</dl><div class="mail-body">${esc(m.body || '这封邮件没有可显示的纯文本正文。')}</div>${m.truncated ? '<p class="note">部分正文未能显示，完整内容请在 Gmail 查看。</p>' : ''}${m.attachments.length ? `<div class="mail-attachments">${m.attachments.map(a => a.id && a.size <= 8000000 ? `<a class="record-link" href="/api/mail/attachment?${new URLSearchParams({ messageId: m.id, attachmentId: a.id })}">${glyph('data')}${esc(a.filename)} <span class="hint">${Math.ceil(a.size / 1024)} KB</span></a>` : `<span class="hint">${esc(a.filename)} / 请在 Gmail 打开</span>`).join('')}</div>` : ''}<div class="formactions"><a class="record-link" href="${esc(gmailLink(m))}" target="_blank" rel="noopener noreferrer">在 Gmail 打开 ${glyph('external')}</a>${m.kind === 'inbound' ? action(m.handledAt ? '标记为待处理' : '标记已处理', `data-mail="handled" data-id="${m.id}"`) : ''}${m.kind === 'inbound' && connected() && !creator(m.creatorId)?.do_not_contact && editable(creator(m.creatorId)) ? action('回复', `data-mail="reply" data-id="${m.id}"`, true) : ''}</div>`);
   }
   async function sync(full = false) {
     if (!connected() || syncing) return;
-    syncing = true; syncText = '正在同步达人相关邮件…'; repaint(); let imported = 0, complete = false;
+    syncing = true; syncText = '正在同步达人相关邮件…'; repaint(); let imported = 0, skipped = 0, complete = false;
     try {
       for (let i = 0; i < (full ? 100 : 1); i++) {
-        const result = await api('sync', {}); imported += result.imported; complete = result.complete;
-        syncText = `已检查 ${result.scannedContacts} / ${result.totalContacts} 位达人的邮箱，新增 ${imported} 条往来${complete ? '。' : '…'}`; repaint();
+        const result = await api('sync', {}); imported += result.imported; skipped += result.skipped || 0; complete = result.complete;
+        syncText = `已检查 ${result.scannedContacts} / ${result.totalContacts} 位达人的邮箱，新增 ${imported} 条往来${skipped ? `，跳过 ${skipped} 封，请在 Gmail 查看这些邮件` : ''}${complete ? '。' : '…'}`; repaint();
         if (complete || !connected()) break;
       }
       if (!complete) syncText += ' 可继续同步。';
       await loadStatus(); if (h.getView() === 'mail') await loadMessages(); if (h.getView() === 'detail') await loadCreator(h.getSelectedId());
-    } catch (e) { error = e.message; syncText = `本次已新增 ${imported} 条；同步未完成。`; await loadStatus(); if (full) toast(e.message); }
+    } catch (e) { error = e.message; syncText = `本次已新增 ${imported} 条${skipped ? `，跳过 ${skipped} 封，请在 Gmail 查看这些邮件` : ''}；同步未完成。`; await loadStatus(); if (full) toast(e.message); }
     finally { syncing = false; repaint(); }
   }
   function showError(e) { const el = document.querySelector('#formError'); if (el) el.textContent = e.message; else toast(e.message); }
@@ -107,6 +129,8 @@ export function createMailUI(h) {
       if (command === 'reload') { await loadStatus(); loaded = false; if (box()) await loadMessages(); else repaint(); }
       if (command === 'filter' && !loading) { kind = nextKind; items = []; nextOffset = null; await loadMessages(); }
       if (command === 'more' && !loading) await loadMessages(true);
+      if (command === 'creator-more') await loadCreator(id, true);
+      if (command === 'creator-reload') await loadCreator(id);
       if (command === 'sync') await sync(true);
       if (command === 'compose') compose(button.dataset.creator);
       if (command === 'open') openMessage(messageCache.get(id));
