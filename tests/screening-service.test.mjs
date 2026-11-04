@@ -28,7 +28,7 @@ test('live requires configuration and brief; demo is idempotent, synthetic, boun
  assert.equal(run.candidates[0].body.initialSnapshot.videos.length,10);
  assert.equal(run.candidates[0].body.videos.length,20);assert.equal(run.candidates[0].rework,1);
  assert.equal(run.usage.complete,false);assert.ok(run.usage.unknown_model_events>0);
- const c=run.candidates[0];await invoke(db,actor,'decide',{run_id:run.id,version:run.version,candidate_id:c.id,candidate_version:c.version,action:'hold',note:'Need audience data'},runtime);
+ const c=run.candidates[0];await invoke(db,actor,'decide',{run_id:run.id,version:run.version,candidate_id:c.id,candidate_version:c.version,decision:'hold',note:'Need audience data'},runtime);
  assert.equal(sqlite.prepare('SELECT count(*) n FROM crm_creators').get().n,0);
 }));
 function provider(sequence=[]){
@@ -128,10 +128,14 @@ test('live reviewer feedback reaches researcher and expanded facts reach next an
  };
  let r=await confirm(ctx,p,await live(ctx,p));for(let i=0;i<8;i++)r=await step(ctx,p,r);
  assert.equal(r.candidates[0].stage,'human');assert.equal(r.candidates[0].rework,1);
+ assert.equal(r.candidates[0].body.review.action,'ready_for_human');
+ const returnEvent=r.events.find(e=>e.kind==='step'&&e.summary.action==='request_evidence');assert.ok(returnEvent);assert.equal(returnEvent.role,'reviewer');assert.equal(returnEvent.summary.reason,'Need recent 20 uploads');assert.equal(returnEvent.summary.summary,'Expand sample');
+ assert.ok(r.events.some(e=>e.kind==='step'&&e.role==='analyst'&&e.summary.action==='consider'));
  const secondAnalyst=p.inputs.filter(i=>i.messages[0].content.includes('Return JSON with verdict'))[1];
  const data=JSON.parse(secondAnalyst.messages[1].content);assert.equal(data.facts.sample.length,20);assert.equal(data.sources.length,21);assert.equal(data.review_feedback.reason,'Need recent 20 uploads');
  const secondResearch=p.inputs.find(i=>i.messages.some(m=>m.role==='tool'));assert.ok(secondResearch);assert.equal(JSON.parse(secondResearch.messages.at(-1).content).video_count,20);
- assert.ok(!JSON.stringify(r.events).includes('provider-echo-do-not-store'));
+ assert.ok(r.events.some(e=>e.summary.model==='provider-echo-do-not-store'));
+ assert.equal(r.settings.model_name,'configured-model');
  // Candidate-specific traces are still available after the run feed rolls past 100.
  const c=r.candidates[0];for(let i=0;i<110;i++)ctx.sqlite.prepare('INSERT INTO screening_events(id,run_id,actor_id,kind,summary_json,created_at) VALUES (?,?,?,?,?,?)').run('padding'+i,r.id,ctx.actor.id,'checkpoint','{}','2099-01-01');
  r=await invoke(ctx.db,ctx.actor,'get',{run_id:r.id,candidate_id:c.id,offset:0,limit:1});assert.equal(r.events.length,100);assert.ok(r.candidateEvents.some(e=>e.kind==='tool'));assert.equal(r.candidates.length,1);
@@ -161,4 +165,53 @@ test('demo uses a fixed fictitious brief even on an empty project',()=>withScree
  const r=await invoke(ctx.db,ctx.actor,'create',{project_id:ctx.project.id,request_id:'empty-demo',mode:'demo',input_text:'https://real.example/channel',brief_override:'Real confidential product'});
  assert.ok(r.brief.includes('虚构'));assert.ok(!JSON.stringify(r).includes('Real confidential product'));assert.equal(r.total,3);
  assert.equal(ctx.sqlite.prepare('SELECT brief FROM crm_projects WHERE id=?').get(ctx.project.id).brief,'');
+}));
+for(const failure of ['timeout','schema','budget'])test('expanded known evidence survives subsequent '+failure,()=>withScreeningDb(async ctx=>{
+ const p=provider();const original=p.runtime.fetcher;let rounds=0;
+ p.runtime.fetcher=async(url,options)=>{
+  if(String(url).includes('deepseek')){
+   if(++rounds===1)return Response.json({choices:[{message:{role:'assistant',content:null,tool_calls:[{id:'expand',type:'function',function:{name:'recent_uploads',arguments:'{"count":20}'}}]}}]});
+   if(failure==='timeout')throw Error('timeout');
+   return Response.json({choices:[{message:{role:'assistant',content:'{"bad":"schema"}'}}]});
+  }
+  const response=await original(url,options);
+  if(failure==='budget'&&new URL(url).pathname.endsWith('/videos'))ctx.sqlite.prepare('UPDATE screening_runs SET batch_calls=242 WHERE id=(SELECT run_id FROM screening_candidates WHERE stage=?)').run('research');
+  return response;
+ };
+ let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);const initial=r.candidates[0].body.initialSnapshot;
+ r=await step(ctx,p,r);const c=r.candidates[0];assert.equal(c.body.videos.length,20);assert.equal(c.body.evidence.docs.length,21);assert.deepEqual(c.body.initialSnapshot,initial);assert.equal(c.body.initialSnapshot.videos.length,10);
+ assert.equal(c.stage,failure==='timeout'?'unknown_outcome':failure==='budget'?'human':'research');
+}));
+test('acquisition IDs are unique across same-channel runs and remain fixed after expansion',()=>withScreeningDb(async ctx=>{
+ const p=provider([{notes:[],missing:[]}]);let a=await confirm(ctx,p,await live(ctx,p)),b=await confirm(ctx,p,await live(ctx,p));a=await step(ctx,p,a);b=await step(ctx,p,b);
+ assert.notEqual(a.candidates[0].body.initialSnapshot.id,a.candidates[0].channel_id);assert.notEqual(a.candidates[0].body.initialSnapshot.id,b.candidates[0].body.initialSnapshot.id);
+ const id=a.candidates[0].body.initialSnapshot.id;a=await step(ctx,p,a);assert.equal(a.candidates[0].body.id,id);assert.equal(a.candidates[0].body.initialSnapshot.id,id);
+}));
+test('documented hold and reject decisions record human choices without CRM writes',()=>withScreeningDb(async ctx=>{
+ const p=provider();let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);ctx.sqlite.prepare("UPDATE screening_candidates SET stage='human' WHERE id=?").run(r.candidates[0].id);
+ for(const decision of ['hold','reject']){
+  r=await invoke(ctx.db,ctx.actor,'get',{run_id:r.id});const c=r.candidates[0];r=await invoke(ctx.db,ctx.actor,'decide',{run_id:r.id,version:r.version,candidate_id:c.id,candidate_version:c.version,decision,note:'Human review'});assert.equal(r.candidates[0].body.humanDecision.action,decision);
+ }
+ assert.equal(ctx.sqlite.prepare('SELECT count(*) n FROM crm_creators').get().n,0);
+}));
+test('model provenance retains safe version and rejects provider key echoes or arbitrary text',()=>withScreeningDb(async ctx=>{
+ for(const reported of ['deepseek-v3.2-20261101','version-MODEL_SECRET-leak','YT_SECRET','provider message <script>']){
+  const p=provider();const original=p.runtime.fetcher;p.runtime.fetcher=async(url,options)=>{const response=await original(url,options);if(!String(url).includes('deepseek'))return response;const body=await response.json();body.model=reported;return Response.json(body);};
+  let r=await live(ctx,p);r=await invoke(ctx.db,ctx.actor,'plan',{run_id:r.id,version:r.version},p.runtime);const e=r.events.find(e=>e.kind==='model');
+  assert.equal(e.summary.model,reported==='deepseek-v3.2-20261101'?reported:'configured-model');assert.equal(r.settings.model_name,'configured-model');
+  if(reported!=='deepseek-v3.2-20261101')assert.equal(e.summary.reason,'reported_model_unavailable');assert.ok(!JSON.stringify(r).includes('MODEL_SECRET'));assert.ok(!JSON.stringify(r).includes('YT_SECRET'));assert.ok(!JSON.stringify(r).includes('<script>'));
+ }
+}));
+test('demo offers distinct operational reasons with exact citations',()=>withScreeningDb(async ctx=>{
+ let r=await invoke(ctx.db,ctx.actor,'create',{project_id:ctx.project.id,request_id:'quoted-demo',mode:'demo'});r=await confirm(ctx,{},r);
+ for(let i=0;i<30&&r.status==='running';i++)r=await step(ctx,{},r);
+ assert.equal(new Set(r.candidates.map(c=>c.body.assessment.reason)).size,3);
+ for(const c of r.candidates){assert.ok(c.body.assessment.evidence.length);for(const citation of c.body.assessment.evidence)assert.ok(c.body.evidence.docs.find(d=>d.id===citation.source_id).text.includes(citation.quote));assert.ok(c.body.assessment.reason.includes('脚本'));}
+}));
+
+test('review revision audit survives final review and bounds validated summary text',()=>withScreeningDb(async ctx=>{
+ const assessment={verdict:'consider',reason:'Assessment reason',evidence:[],missing:[]};
+ const p=provider([{notes:[],missing:[]},assessment,{action:'revise_assessment',reason:'R'.repeat(600),requests:['Q'.repeat(300),'Second request'],evidence:[]},assessment,{action:'ready_for_human',reason:'Final review',requests:[],evidence:[]}]);
+ let r=await confirm(ctx,p,await live(ctx,p));for(let i=0;i<6;i++)r=await step(ctx,p,r);
+ assert.equal(r.candidates[0].body.review.action,'ready_for_human');const e=r.events.find(e=>e.summary.action==='revise_assessment');assert.ok(e);assert.equal(e.role,'reviewer');assert.equal(e.summary.reason,'R'.repeat(300));assert.equal(e.summary.summary,'Q'.repeat(300));assert.equal(e.summary.count,10);
 }));
