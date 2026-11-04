@@ -236,7 +236,7 @@ git commit -m "feat: parse YouTube screening inputs"
 - Create: tests/fixtures/screening.mjs
 - Test: tests/screening-facts.test.mjs
 
-- [ ] **Step 1：创建明确标记为 synthetic 的固定视频输入，并新增指标/引用测试。**
+- [x] **Step 1：创建明确标记为 synthetic 的固定视频输入，并新增指标/引用测试。**
 
 tests/fixtures/screening.mjs：
 
@@ -272,8 +272,8 @@ test('fabricated quotes and source IDs are rejected', () => {
 });
 ~~~
 
-- [ ] **Step 2：运行 tests/screening-facts.test.mjs，确认缺少模块导致失败。**
-- [ ] **Step 3：实现指标和引用校验。**
+- [x] **Step 2：运行 tests/screening-facts.test.mjs，确认缺少模块导致失败。**
+- [x] **Step 3：实现指标和引用校验。**
 
 ~~~js
 export function summarizeViews(values) {
@@ -309,8 +309,8 @@ export function makeEvidence(channel, videos) {
 }
 ~~~
 
-- [ ] **Step 4：加入隐藏订阅数、部分缺失播放量、视频长度混合的说明测试；频道地区只能进入 declaredCountry，不能填 audienceCountry。**
-- [ ] **Step 5：运行指标测试并提交。**
+- [x] **Step 4：加入隐藏订阅数、部分缺失播放量、视频长度混合的说明测试；频道地区只能进入 declaredCountry，不能填 audienceCountry。**
+- [x] **Step 5：运行指标测试并提交。**
 
 ~~~sh
 node --test tests/screening-facts.test.mjs
