@@ -1,0 +1,3 @@
+// Synthetic fixtures only; these do not represent real creators or outcomes.
+export const syntheticChannel = {synthetic:true,id:'UC'+'Ab'.repeat(11),title:'Synthetic demo channel',handle:'@demo',description:'Portable speaker tests for outdoor activities.',declaredCountry:'PH',subscribers:null,uploadsId:'UU'+'Ab'.repeat(11)};
+export const syntheticVideos = [2000,2200,2500,3000,90000].map((views,index)=>({synthetic:true,id:String(index).padStart(11,'0'),title:'Outdoor speaker test '+index,description:'Battery and sound tests for hiking.',descriptionTruncated:false,publishedAt:'2026-10-'+String(20+index).padStart(2,'0')+'T00:00:00Z',duration:'PT8M',views,likes:null,comments:null}));
