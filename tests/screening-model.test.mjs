@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as contracts from '../lib/screening/contracts.mjs';
+
+const key = 'fake-secret-never-return';
+const model = 'server-configured-model';
+const messages = [{ role: 'user', content: 'Assess supplied facts.' }];
+const citation = { source_id: 'video:abc:title', quote: 'Exact source quotation.' };
+const analyst = { verdict: 'consider', reason: 'Supported by evidence.', evidence: [citation], missing: [] };
+async function setup(response, options = {}) {
+  const { createModel } = await import('../lib/screening/model.mjs');
+  const calls = [];
+  const api = createModel({ apiKey: key, model, fetcher: async (url, init) => {
+    calls.push({ url, init });
+    if (response instanceof Error) throw response;
+    return response instanceof Response || typeof response?.json === 'function' ? response : Response.json(response);
+  }, ...options });
+  return { api, calls };
+}
+const errorCode = (expected, status = 502) => error => {
+  assert.ok(error instanceof contracts.ScreeningError);
+  assert.equal(error.code, expected);
+  assert.equal(error.status, status);
+  assert.ok(!String(error).includes(key));
+  assert.ok(!String(error).includes('raw-provider-data'));
+  return true;
+};
+
+test('analyst schema rejects approval and audience demographic injection', () => {
+  assert.equal(contracts.AnalystResult.safeParse(analyst).success, true);
+  assert.equal(contracts.AnalystResult.safeParse({ ...analyst, approved: true, audienceCountry: 'PH' }).success, false);
+});
+
+test('timeout has unknown outcome and exactly one HTTP attempt', async () => {
+  const { api, calls } = await setup(new DOMException('timeout', 'TimeoutError'));
+  await assert.rejects(api.call(messages), errorCode('MODEL_OUTCOME_UNKNOWN'));
+  assert.equal(calls.length, 1);
+});
+
+test('all role contracts require exact fields and bound every string and array', () => {
+  const rubric = { product: 'Product', content_goal: 'Goal', target_markets: ['PH'], target_languages: ['en'], explicit_requirements: ['Requirement'], unknowns: ['Budget'] };
+  const research = { notes: ['Fact'], missing: ['Gap'] };
+  const review = { action: 'request_evidence', reason: 'Need evidence.', requests: ['Source'], evidence: [citation] };
+  for (const [schema, valid, strings, arrays] of [
+    [contracts.Citation, citation, { source_id: [1, 100], quote: [8, 300] }, {}],
+    [contracts.Rubric, rubric, { product: [1, 1000], content_goal: [1, 1000] }, { target_markets: [20, 80], target_languages: [20, 80], explicit_requirements: [20, 300], unknowns: [20, 300] }],
+    [contracts.ResearchResult, research, {}, { notes: [8, 300], missing: [12, 300] }],
+    [contracts.AnalystResult, analyst, { reason: [1, 600] }, { evidence: [8, citation], missing: [12, 300] }],
+    [contracts.ReviewResult, review, { reason: [1, 600] }, { requests: [4, 300], evidence: [8, citation] }],
+  ]) {
+    assert.equal(schema.safeParse(valid).success, true);
+    assert.equal(schema.safeParse({ ...valid, injected: true }).success, false);
+    for (const field of Object.keys(valid)) {
+      const incomplete = { ...valid }; delete incomplete[field];
+      assert.equal(schema.safeParse(incomplete).success, false, `required ${field}`);
+    }
+    for (const [field, [min, max]] of Object.entries(strings)) {
+      for (const length of [min, max]) assert.equal(schema.safeParse({ ...valid, [field]: 'x'.repeat(length) }).success, true);
+      for (const value of ['x'.repeat(min - 1), 'x'.repeat(max + 1), 123]) assert.equal(schema.safeParse({ ...valid, [field]: value }).success, false);
+    }
+    for (const [field, [max, item]] of Object.entries(arrays)) {
+      const value = typeof item === 'number' ? 'x'.repeat(item) : item;
+      for (const count of [0, max]) assert.equal(schema.safeParse({ ...valid, [field]: Array(count).fill(value) }).success, true);
+      assert.equal(schema.safeParse({ ...valid, [field]: Array(max + 1).fill(value) }).success, false);
+      assert.equal(schema.safeParse({ ...valid, [field]: 'not an array' }).success, false);
+      assert.equal(schema.safeParse({ ...valid, [field]: [typeof item === 'number' ? 'x'.repeat(item + 1) : { ...item, injected: true }] }).success, false);
+    }
+  }
+  for (const verdict of contracts.VERDICTS) assert.equal(contracts.AnalystResult.safeParse({ ...analyst, verdict }).success, true);
+  for (const action of contracts.REVIEW_ACTIONS) assert.equal(contracts.ReviewResult.safeParse({ ...review, action }).success, true);
+  assert.equal(contracts.AnalystResult.safeParse({ ...analyst, verdict: 'approved' }).success, false);
+  assert.equal(contracts.ReviewResult.safeParse({ ...review, action: 'insert_crm' }).success, false);
+});
+
+test('request fixes endpoint, headers, timeout and bounded JSON-mode body', async t => {
+  const timeouts = [];
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', ms => { timeouts.push(ms); return original(ms); });
+  const message = { role: 'assistant', content: '{"notes":[],"missing":[]}' };
+  const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 };
+  const { api, calls } = await setup({ choices: [{ message }], usage, model: 'returned-model' }, { url: 'https://untrusted.test' });
+  assert.deepEqual(await api.call(messages), { message, usage, model: 'returned-model' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.redirect, 'manual');
+  assert.deepEqual(calls[0].init.headers, { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
+  assert.ok(calls[0].init.signal instanceof AbortSignal);
+  assert.deepEqual(timeouts, [30000]);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { model, messages, max_tokens: 2000, stream: false, thinking: { type: 'disabled' }, response_format: { type: 'json_object' } });
+});
+
+test('tool calls are transiently returned and tool requests omit JSON response format', async () => {
+  const tools = [{ type: 'function', function: { name: 'read_evidence', parameters: { type: 'object', properties: {} } } }];
+  const message = { role: 'assistant', content: null, tool_calls: [{ id: 'call1', type: 'function', function: { name: 'read_evidence', arguments: '{}' } }] };
+  const { api, calls } = await setup({ choices: [{ message }] });
+  assert.deepEqual(await api.call(messages, tools), { message, usage: null, model });
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(body.tools, tools);
+  assert.equal('response_format' in body, false);
+});
+
+test('configuration and oversized inputs fail before HTTP; exact input boundary is allowed', async () => {
+  for (const options of [{ apiKey: '' }, { model: '' }, { apiKey: '', model: '' }]) {
+    const { api, calls } = await setup({}, options);
+    await assert.rejects(api.call(messages), errorCode('MODEL_NOT_CONFIGURED', 503));
+    assert.equal(calls.length, 0);
+  }
+  const { createModel } = await import('../lib/screening/model.mjs');
+  await assert.rejects(createModel().call(messages), errorCode('MODEL_NOT_CONFIGURED', 503));
+  const bounded = [{ role: 'user', content: '' }];
+  const overhead = JSON.stringify(bounded).length;
+  bounded[0].content = 'x'.repeat(64000 - overhead);
+  const { api, calls } = await setup({ choices: [{ message: { content: '{}' } }] });
+  await api.call(bounded);
+  bounded[0].content += 'x';
+  await assert.rejects(api.call(bounded), errorCode('MODEL_INPUT_LIMIT', 413));
+  assert.equal(calls.length, 1);
+});
+
+test('redirects, server errors and fetch failures have unknown outcomes without retries', async () => {
+  for (const response of [new Response(null, { status: 302, headers: { Location: 'https://untrusted.test' } }), Response.json({ error: key }, { status: 500 }), new Response(key, { status: 503 }), new Error(key)]) {
+    const { api, calls } = await setup(response);
+    await assert.rejects(api.call(messages), errorCode('MODEL_OUTCOME_UNKNOWN'));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.redirect, 'manual');
+  }
+});
+
+test('known HTTP errors are sanitized, including unreadable error bodies', async () => {
+  for (const [status, expected] of [[403, 'MODEL_REJECTED'], [429, 'MODEL_RATE_LIMIT']]) {
+    for (const response of [Response.json({ error: { message: `${key} raw-provider-data` } }, { status }), new Response(`${key} raw-provider-data`, { status })]) {
+      const { api, calls } = await setup(response);
+      await assert.rejects(api.call(messages), errorCode(expected));
+      assert.equal(calls.length, 1);
+    }
+  }
+});
+
+test('successful unreadable body is unknown; malformed success envelopes are invalid', async () => {
+  const broken = { ok: true, status: 200, json: async () => { throw new Error(`${key} raw-provider-data`); } };
+  const { api } = await setup(broken);
+  await assert.rejects(api.call(messages), errorCode('MODEL_OUTCOME_UNKNOWN'));
+  for (const payload of [null, {}, { choices: [] }, { choices: [{}] }, { choices: [{ message: null }] }, { choices: [{ message: [] }] }, { choices: [{ message: { content: '' } }] }, { choices: [{ message: { content: '  ', tool_calls: [] } }] }, { choices: [{ message: { content: 42, tool_calls: {} } }] }]) {
+    const { api, calls } = await setup(payload);
+    await assert.rejects(api.call(messages), errorCode('MODEL_INVALID_RESPONSE'));
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('content JSON is left for the executor and no provider data is logged', async t => {
+  const logged = [];
+  for (const method of ['log', 'warn', 'error', 'info', 'debug']) t.mock.method(console, method, (...args) => logged.push(args));
+  const message = { role: 'assistant', content: 'executor must parse this' };
+  const { api } = await setup({ choices: [{ message }] });
+  assert.deepEqual(await api.call(messages), { message, usage: null, model });
+  const failed = await setup(Response.json({ error: `${key} raw-provider-data` }, { status: 403 }));
+  await assert.rejects(failed.api.call(messages), errorCode('MODEL_REJECTED'));
+  assert.deepEqual(logged, []);
+});
+
+test('four role prompts state output fields, evidence boundaries and human authority', async () => {
+  const { ROLE_PROMPTS } = await import('../lib/screening/prompts.mjs');
+  assert.deepEqual(Object.keys(ROLE_PROMPTS).sort(), ['analyst', 'planner', 'researcher', 'reviewer']);
+  for (const prompt of Object.values(ROLE_PROMPTS)) {
+    assert.equal(typeof prompt, 'string');
+    assert.match(prompt, /JSON/);
+    assert.match(prompt, /untrusted/i);
+    assert.match(prompt, /claims.*actions/i);
+  }
+  assert.match(ROLE_PROMPTS.planner, /Do not invent thresholds, budgets or markets/);
+  assert.match(ROLE_PROMPTS.researcher, /Do not infer audience demographics, prices or private analytics/);
+  assert.match(ROLE_PROMPTS.analyst, /Country settings are not audience geography/);
+  assert.match(ROLE_PROMPTS.reviewer, /Do not approve CRM insertion/);
+});
