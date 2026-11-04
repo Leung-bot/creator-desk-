@@ -78,7 +78,7 @@
 | screening.list | project_id | 项目的任务摘要 |
 | screening.get | run_id、可选 offset / limit | 当前任务、候选分页、最近事件和版本 |
 | screening.create | project_id、input_text、request_id、mode、可选 brief_override / evaluation_variant | 创建或返回同一请求的任务；brief_override 为最多 5,000 字的本次快照，evaluation_variant 仅管理员可选 single，默认 multi |
-| screening.plan | run_id、version | 生成待确认的条件；不读取全部频道 |
+| screening.plan | run_id、version、可选 confirm_unknown | 生成待确认的条件；不读取全部频道；请求结果未知后重试须明确确认 |
 | screening.confirm_brief | run_id、version、rubric | 保存人工确认的条件，开放首个批次 |
 | screening.advance | run_id、version | 执行一个有限步骤，返回最新进度 |
 | screening.pause | run_id、version | 保存暂停状态 |
@@ -324,7 +324,7 @@ git commit -m "feat: calculate screening facts and validate citations"
 - Create: lib/screening/youtube.mjs
 - Test: tests/screening-youtube.test.mjs
 
-- [ ] **Step 1：新增固定响应测试，先验证来源限制和正常读取路径。**
+- [x] **Step 1：新增固定响应测试，先验证来源限制和正常读取路径。**
 
 ~~~js
 import {test} from 'node:test';
@@ -350,8 +350,8 @@ test('no configuration means no external request', async () => {
 });
 ~~~
 
-- [ ] **Step 2：确认新测试失败。**
-- [ ] **Step 3：实现只读适配器；完整保留以下边界。**
+- [x] **Step 2：确认新测试失败。**
+- [x] **Step 3：实现只读适配器；完整保留以下边界。**
 
 ~~~js
 import {ScreeningError} from './contracts.mjs';
@@ -415,7 +415,7 @@ export function createYouTube({apiKey='', fetcher=fetch, clock=()=>new Date()} =
       id:v.id, title:String(v.snippet.title || ''),
       description:String(v.snippet.description || '').slice(0,3000),
       descriptionTruncated:String(v.snippet.description || '').length > 3000,
-      publishedAt:v.snippet.publishedAt, duration:v.contentDetails?.duration || null,
+      publishedAt:v.snippet.publishedAt ?? null, duration:v.contentDetails?.duration || null,
       views:integer(v.statistics?.viewCount), likes:integer(v.statistics?.likeCount),
       comments:integer(v.statistics?.commentCount)
     })).sort((a,b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
@@ -427,8 +427,8 @@ export function createYouTube({apiKey='', fetcher=fetch, clock=()=>new Date()} =
 }
 ~~~
 
-- [ ] **Step 4：用实际结构的模拟 JSON 补齐正常路径、删除视频、隐藏统计、429、403 配额、非 JSON 和两个不同链接解析到同一频道的测试。**
-- [ ] **Step 5：通过测试后提交；不使用真实密钥跑自动化测试。**
+- [x] **Step 4：用实际结构的模拟 JSON 补齐正常路径、删除视频、隐藏统计、429、403 配额、非 JSON 和两个不同链接解析到同一频道的测试。**
+- [x] **Step 5：通过测试后提交；不使用真实密钥跑自动化测试。**
 
 ~~~sh
 node --test tests/screening-youtube.test.mjs
@@ -524,7 +524,16 @@ export function createModel({apiKey='', model='', fetcher=fetch} = {}) {
     }
     if (response.status >= 300 && response.status < 400)
       throw new ScreeningError('MODEL_OUTCOME_UNKNOWN','模型接口跳转，结果未知。',502);
-    const payload = await response.json().catch(()=>null);
+    if(response.status>=500)
+      throw new ScreeningError('MODEL_OUTCOME_UNKNOWN','模型服务暂未返回可确认的结果，请确认后再重试。',502);
+    let payload;
+    try{payload=await response.json();}
+    catch{
+      if(response.ok)
+        throw new ScreeningError('MODEL_OUTCOME_UNKNOWN','模型响应未能完整读取，请确认后再重试。',502);
+      throw new ScreeningError(response.status===429?'MODEL_RATE_LIMIT':'MODEL_REJECTED',
+        response.status===429?'模型服务限流，任务已暂停。':'模型未接受本次请求。',502);
+    }
     if (!response.ok)
       throw new ScreeningError(response.status===429?'MODEL_RATE_LIMIT':'MODEL_REJECTED',
         response.status===429?'模型服务限流，任务已暂停。':'模型未接受本次请求。',502);
@@ -723,10 +732,11 @@ export function nextStage(stage){
   return next[stage];
 }
 export function afterReview(candidate,review){
-  if(review.action==='ready_for_human')return {...candidate,stage:'human',review};
-  if(candidate.rework>=2)return {...candidate,stage:'human',review,
-    stopReason:'返工已达上限，保留缺口交给人工。'};
-  return {...candidate,rework:candidate.rework+1,review,
+  const next={...candidate,body:{...(candidate.body||{}),review}};
+  if(review.action==='ready_for_human')return {...next,stage:'human'};
+  if(candidate.rework>=2)return {...next,stage:'human',
+    body:{...next.body,stopReason:'返工已达上限，保留缺口交给人工。'}};
+  return {...next,rework:candidate.rework+1,
     stage:review.action==='request_evidence'?'research':'analyze'};
 }
 export function canAttach(run,candidate){
@@ -822,8 +832,8 @@ test('one request creates one run and one worker can claim a version',async()=>{
     const a=await createRun(db,actor,input),b=await createRun(db,actor,input);
     assert.equal(a.id,b.id);
     const run=await readRun(db,a.id);
-    const first=await claimStep(db,actor,{runId:run.id,version:run.version,now:1000});
-    await assert.rejects(()=>claimStep(db,actor,{runId:run.id,version:run.version,now:1001}));
+    const first=await claimStep(db,actor,{runId:run.id,version:run.version,now:1000,kind:'plan'});
+    await assert.rejects(()=>claimStep(db,actor,{runId:run.id,version:run.version,now:1001,kind:'plan'}));
     assert.equal(typeof first.leaseToken,'string');
   });
 });
@@ -842,7 +852,9 @@ export const screeningRuns=sqliteTable('screening_runs',{
   manifestJson:text('manifest_json').notNull(),inputErrorsJson:text('input_errors_json').notNull(),
   inputCount:integer('input_count').notNull(),activeUntil:integer('active_until').notNull().default(20),
   batchCalls:integer('batch_calls').notNull().default(0),reservedCalls:integer('reserved_calls').notNull().default(0),
+  plannerCalls:integer('planner_calls').notNull().default(0),
   leaseToken:text('lease_token'),leaseUntil:integer('lease_until').notNull().default(0),
+  leaseStage:text('lease_stage'),leaseModelReserved:integer('lease_model_reserved').notNull().default(0),
   version:integer('version').notNull().default(1),
   createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()
 },t=>[uniqueIndex('screening_request_once').on(t.ownerId,t.requestId)]);
@@ -876,7 +888,7 @@ Expected: 生成新的建表迁移；不得重建或删除既有 CRM/邮件表�
 | --- | --- |
 | createRun(db,actor,input) | 以 owner_id + request_id 幂等创建；保存输入 manifest、brief_override 或原项目 brief；分块每次最多 50 行，分块前写入 initializing；同 request_id 而载荷不同返回 409；全无效输入返回 422 且不建任务 |
 | readRun(db,id,{offset=0,limit=50}={}) | 读取任务元数据及 rubric（解析 rubric_json）、settings（解析 settings_json）；候选按 position 排序分页，每页最多 50，body_json 解析为 body；不返回密钥或模型原始对话 |
-| claimStep(db,actor,{runId,version,now}) | 先验证负责人/管理员及新鲜角色，CAS 锁定当前版本；租约 180 秒；返回 leaseToken 和本步骤上下文 |
+| claimStep(db,actor,{runId,version,now,kind='advance',candidateId}) | 先验证负责人/管理员及新鲜角色，CAS 锁定当前版本；kind 由服务端固定为 plan/advance/attach；步骤从最新任务/候选推导；租约 180 秒，返回 leaseToken 和本步骤上下文 |
 | reserveCall(db,actor,{runId,candidateId,leaseToken}) | 在发起每次模型请求前原子检查并预留调用计数；越过批次/候选上限则拒绝 |
 | finishStep(db,actor,{runId,candidateId,leaseToken,next,event}) | 以相同租约和权限保存候选与事件、增加版本并释放租约；旧租约不能覆盖新结果 |
 | mutateRun(db,actor,{runId,version,change}) | 处理人工暂停、条件确认及批次开放；change 只能来自 service 内部白名单 |
@@ -895,6 +907,10 @@ AND EXISTS (
 ~~~
 
 finishStep 用 D1 batch 原子提交“版本守卫更新、候选检查点、事件”。守卫失败时必须使整批事务回滚，不能附加成功事件；沿用原 lib/crm.mjs 中失败守卫使非空审计字段违反约束的处理思路。过期租约如果可能含模型请求，状态转为 unknown_outcome，不直接重新调用模型。
+
+调用计数统一含义：batch_calls 为当前批已预留的模型请求数；reserved_calls 为整个任务累计预留请求数；候选 model_calls 跨重试保留；planner_calls 为需求策划累计数且最多 2。全部在请求前增加；未知结果仍计数，暂停和失败不能清零。reserveCall 在当前租约内把 lease_model_reserved 置为 1，表示本步骤已有可能产生费用的请求。finishStep 保存完成检查点后清零该标志并释放租约。
+
+过期租约且 lease_model_reserved=1：标记候选 unknown_outcome，或把策划错误记在 settings.plan_error 并暂停；确认后才能再预留调用。纯 collect 租约没有模型预留时可以安全重读 GET。不能仅用“任务历史上曾调用模型”推断当前 GET 结果未知，也不能租约一过期就重做付费请求。对应测试覆盖策划超时、角色中断、纯取数中断和暂停后的计数。
 
 settings_json 保存 evaluation_variant（默认 multi）、模型名、提示词版本、初始资料快照标识和累计调用摘要；rubric_version 和 body.rubricVersion 在确认条件时固定。初筛不允许覆盖已确认的 rubric；编辑条件时创建新任务并记录来源任务 ID。
 
@@ -994,6 +1010,8 @@ export function requireLiveConfig(runtime){
 - [ ] **Step 4：逐个实现并测试 plan、confirm_brief、advance。**
 
 plan 仅执行 planner 并保存建议 rubric，状态 needs_confirmation；confirm_brief 用 Rubric.parse 验证后保存已确认版本。advance 取得租约后只执行下表一个步骤：
+
+plan 已有可用建议时重复请求返回已有结果；结果未知时必须 confirm_unknown=true 才重试，且累计最多 2 次。schema 或引用无效的已知结果最多重做一次；达到策划上限时让用户手动补齐确认条件，不反复付费解析。
 
 | 当前步骤 | 工作 | 成功后的状态 |
 | --- | --- | --- |
