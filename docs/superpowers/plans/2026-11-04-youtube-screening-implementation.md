@@ -136,7 +136,7 @@ export const POLICY = Object.freeze({
 - Create: lib/screening/contracts.mjs
 - Test: tests/screening-input.test.mjs
 
-- [ ] **Step 1：新增会失败的输入测试。**
+- [x] **Step 1：新增会失败的输入测试。**
 
 ~~~js
 import {test} from 'node:test';
@@ -162,13 +162,13 @@ test('a pasted video URL is a video reference', () => {
 });
 ~~~
 
-- [ ] **Step 2：运行新测试，确认因模块缺失而失败。**
+- [x] **Step 2：运行新测试，确认因模块缺失而失败。**
 
 Run: node --test tests/screening-input.test.mjs
 
 Expected: FAIL；原因是 screening-input.mjs 尚不存在。
 
-- [ ] **Step 3：实现共用错误、政策常量及完整输入解析。**
+- [x] **Step 3：实现共用错误、政策常量及完整输入解析。**
 
 contracts.mjs 先使用上面的共用代码；screening-input.mjs：
 
@@ -221,8 +221,8 @@ export function parseYouTubeList(text) {
 }
 ~~~
 
-- [ ] **Step 4：补测空输入、无效转义、1,001 行、带追踪参数、短视频 URL 和不同 ID 大小写；运行输入测试直到通过。**
-- [ ] **Step 5：提交此单元。**
+- [x] **Step 4：补测空输入、无效转义、1,001 行、带追踪参数、短视频 URL 和不同 ID 大小写；运行输入测试直到通过。**
+- [x] **Step 5：提交此单元。**
 
 ~~~sh
 git add public/screening-input.mjs lib/screening/contracts.mjs tests/screening-input.test.mjs
@@ -516,7 +516,7 @@ export function createModel({apiKey='', model='', fetcher=fetch} = {}) {
       response = await fetcher('https://api.deepseek.com/chat/completions',{
         method:'POST',redirect:'manual',signal:AbortSignal.timeout(30000),
         headers:{Authorization:'Bearer ' + apiKey,'Content-Type':'application/json'},
-        body:JSON.stringify({model,messages,max_tokens:2000,stream:false,
+        body:JSON.stringify({model,messages,max_tokens:2000,stream:false,thinking:{type:'disabled'},
           ...(tools.length?{tools}:{response_format:{type:'json_object'}})})
       });
     } catch {
@@ -552,6 +552,8 @@ export const ROLE_PROMPTS = {
 Run: node --test tests/screening-model.test.mjs
 
 Expected: PASS；所有外部请求由模拟 fetch 提供。
+
+实施核实（2026-11-04）：DeepSeek 官方文档说明当前模型默认开启 thinking。本模块显式关闭，以匹配 30 秒及 2,000 输出 tokens 的首版边界；不把私有推理存入任务记录。依据：https://api-docs.deepseek.com/guides/thinking_mode/ 和 https://api-docs.deepseek.com/guides/tool_calls/ 。真实效果仍须联调验证。
 
 ## Task 5：工具调用循环与四个角色执行器
 
