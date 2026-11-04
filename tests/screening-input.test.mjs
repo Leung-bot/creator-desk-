@@ -8,7 +8,9 @@ test('parses channel IDs without changing case and handles with normalized ident
   assert.equal(parseYouTubeInput(`https://www.youtube.com/channel/${id}`).value, id);
   const result = parseYouTubeList('https://youtube.com/@Demo/videos\nhttps://www.youtube.com/@demo?x=1');
   assert.equal(result.items.length, 1);
-  assert.equal(result.items[0].key, 'handle:@demo');
+  assert.equal(result.items[0].value, 'demo');
+  assert.equal(result.items[0].key, 'handle:demo');
+  assert.equal(parseYouTubeInput('@Demo').value, 'demo');
   assert.equal(result.duplicates, 1);
 });
 
@@ -32,6 +34,12 @@ test('handles blank rows, preserves original row numbers, and continues after in
   assert.deepEqual(result.errors.map(({row}) => row), [2]);
 });
 
+test('rejects malformed bare handles and embedded URL whitespace', () => {
+  for (const input of ['@bad @good', '@bad/@good', `@${'a'.repeat(161)}@ok`, 'https://youtube.com/@bad\thandle', 'https://youtube.com/@bad\nhandle']) {
+    assert.throws(() => parseYouTubeInput(input));
+  }
+});
+
 test('rejects invalid IDs, unsupported URLs, malformed encoding, and non-HTTP schemes', () => {
   for (const input of ['https://youtube.com/channel/UCshort','https://youtube.com/watch?v=bad','https://youtube.com/@bad%ZZ','ftp://youtube.com/@x','https://youtube.com/playlist?list=abc']) {
     assert.throws(() => parseYouTubeInput(input));
@@ -41,6 +49,7 @@ test('rejects invalid IDs, unsupported URLs, malformed encoding, and non-HTTP sc
 test('enforces list input type, character limit, and 1,000 nonempty row limit', () => {
   assert.throws(() => parseYouTubeList(''));
   assert.throws(() => parseYouTubeList('x'.repeat(300001)));
+  assert.throws(() => parseYouTubeList(Array(1001).fill('bad').join('\n')));
   assert.throws(() => parseYouTubeList(Array(1002).fill('bad').join('\n')));
   assert.throws(() => parseYouTubeList(null));
 });

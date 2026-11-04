@@ -21,6 +21,7 @@ function parsed(kind, value) {
 export function parseYouTubeInput(raw) {
   if (typeof raw !== 'string' || !raw.trim()) throw invalid();
   const input = raw.trim();
+  if (/\s/.test(input)) throw invalid();
   try {
     decodeURIComponent(input);
   } catch {
@@ -28,7 +29,7 @@ export function parseYouTubeInput(raw) {
   }
 
   if (input.startsWith('@')) {
-    if (/[@][^\s/\\?#]{1,160}$/.test(input)) return parsed('handle', input.toLowerCase());
+    if (/^@[^\s/\\?#]{1,160}$/.test(input)) return parsed('handle', input.slice(1).toLowerCase());
     throw invalid();
   }
 
@@ -45,7 +46,7 @@ export function parseYouTubeInput(raw) {
   if ((parts.length === 2 || (parts.length === 3 && parts[2] === 'videos')) && /^@[\s\S]+$/.test(parts[1])) {
     const handle = parts[1].slice(1);
     if (!handle || handle.length > 160 || /[\s/\\?#]/.test(handle)) throw invalid();
-    return parsed('handle', `@${handle.toLowerCase()}`);
+    return parsed('handle', handle.toLowerCase());
   }
   if (parts[1] === 'channel' && ((parts.length === 3 && CHANNEL_ID.test(parts[2])) || (parts.length === 4 && parts[3] === 'videos' && CHANNEL_ID.test(parts[2])))) {
     return parsed('channel', parts[2]);
