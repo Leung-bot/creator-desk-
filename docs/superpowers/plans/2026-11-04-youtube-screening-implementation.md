@@ -769,7 +769,7 @@ Run: node --test tests/screening-workflow.test.mjs
 - Create: tests/helpers/d1.mjs
 - Test: tests/screening-store.test.mjs
 
-- [ ] **Step 1：先从现有 tests/crm.test.mjs 提取新的测试专用 D1 适配器，保留 first/all/run/batch 的行为；不改原回归测试。**
+- [x] **Step 1：先从现有 tests/crm.test.mjs 提取新的测试专用 D1 适配器，保留 first/all/run/batch 的行为；不改原回归测试。**
 
 tests/helpers/d1.mjs 的完整公共夹具如下；不要依赖原测试文件的模块级变量：
 
@@ -825,7 +825,7 @@ export async function withScreeningDb(fn){
   }finally{sqlite.close();}
 }
 ~~~
-- [ ] **Step 2：新增建表、重试创建、租约和乐观锁测试，确认缺表导致失败。**
+- [x] **Step 2：新增建表、重试创建、租约和乐观锁测试，确认缺表导致失败。**
 
 ~~~js
 import {test} from 'node:test';
@@ -845,7 +845,7 @@ test('one request creates one run and one worker can claim a version',async()=>{
 });
 ~~~
 
-- [ ] **Step 3：在 schema.ts 增加三个表，并生成具名迁移。**
+- [x] **Step 3：在 schema.ts 增加三个表，并生成具名迁移。**
 
 ~~~js
 export const screeningRuns=sqliteTable('screening_runs',{
@@ -888,7 +888,7 @@ Run: npm run db:generate -- --name=youtube_screening
 
 Expected: 生成新的建表迁移；不得重建或删除既有 CRM/邮件表。先检查当前迁移序号；如远端已有新迁移，使用实际下一个序号并同步本计划的文件名。
 
-- [ ] **Step 4：实现 store.mjs 的六个接口，按下列可执行契约逐个补测。**
+- [x] **Step 4：实现 store.mjs 的存储接口，按下列可执行契约逐个补测。**
 
 | 接口 | 契约 |
 | --- | --- |
@@ -896,6 +896,7 @@ Expected: 生成新的建表迁移；不得重建或删除既有 CRM/邮件表�
 | readRun(db,id,{offset=0,limit=50}={}) | 读取任务元数据及 rubric（解析 rubric_json）、settings（解析 settings_json）；候选按 position 排序分页，每页最多 50，body_json 解析为 body；不返回密钥或模型原始对话 |
 | claimStep(db,actor,{runId,version,now,kind='advance',candidateId}) | 先验证负责人/管理员及新鲜角色，CAS 锁定当前版本；kind 由服务端固定为 plan/advance/attach；步骤从最新任务/候选推导；租约 180 秒，返回 leaseToken 和本步骤上下文 |
 | reserveCall(db,actor,{runId,candidateId,leaseToken}) | 在发起每次模型请求前原子检查并预留调用计数；越过批次/候选上限则拒绝 |
+| recordEvent(db,actor,{runId,candidateId,leaseToken,event}) | 持有有效租约时记录每次模型/工具事件；重新验证权限，不增加 run 版本；只取模型名、有限非负 token 计数、工具名、简短摘要和耗时等白名单字段 |
 | finishStep(db,actor,{runId,candidateId,leaseToken,next,event}) | 以相同租约和权限保存候选与事件、增加版本并释放租约；旧租约不能覆盖新结果 |
 | mutateRun(db,actor,{runId,version,change}) | 处理人工暂停、条件确认及批次开放；change 只能来自 service 内部白名单 |
 
@@ -920,13 +921,13 @@ finishStep 用 D1 batch 原子提交“版本守卫更新、候选检查点、�
 
 过期租约且 lease_model_reserved=1：标记候选 unknown_outcome，或把策划错误记在 settings.plan_error 并暂停；确认后才能再预留调用。纯 collect 租约没有模型预留时可以安全重读 GET。不能仅用“任务历史上曾调用模型”推断当前 GET 结果未知，也不能租约一过期就重做付费请求。对应测试覆盖策划超时、角色中断、纯取数中断和暂停后的计数。
 
-settings_json 保存 evaluation_variant（默认 multi）、模型名、提示词版本、初始资料快照标识和累计调用摘要；rubric_version 和 body.rubricVersion 在确认条件时固定。初筛不允许覆盖已确认的 rubric；编辑条件时创建新任务并记录来源任务 ID。
+settings_json 保存 evaluation_variant（默认 multi）、模型名、提示词版本和初始资料快照标识；累计 usage 通过结构化事件汇总，缺失值保持未知。rubric_version 和 body.rubricVersion 在确认条件时固定。初筛不允许覆盖已确认的 rubric；编辑条件时创建新任务并记录来源任务 ID。
 
 createRun 的 position 从 0 开始，active_until 为本次开放范围的右侧边界。collect 发现同频道时，在同一守卫 batch 中把本次输入并入已有候选的 inputAliases，将新候选置为 duplicate 并保留 duplicate_of；不让第二份候选占用相同的非空 channel_id。
 
 批量初始化使用每批最多 50 条独立 prepared statements 的 db.batch，不按每行调用 first/run。单条 SQL 参数最多 100；禁止把 50 行拼成超过 100 个绑定参数的单条 INSERT。测试覆盖 1,000 行初始化和第 51 行批次失败后的恢复；统计实际 D1 调用次数，避免把本地 SQLite 不受同样限制误当成线上已验证。平台依据：https://developers.cloudflare.com/d1/platform/limits/ （2026-11-04 核实，batch 计为一次调用，语句参数限制仍逐条适用）。
 
-- [ ] **Step 5：写并运行以下数据库竞态测试。**
+- [x] **Step 5：写并运行以下数据库竞态测试。**
 
 - 两个 advance 只有一个获得租约。
 - 旧版本或旧 leaseToken 不能保存结果、不能追加成功事件。
@@ -937,7 +938,9 @@ createRun 的 position 从 0 开始，active_until 为本次开放范围的右�
 - 人工推进候选版本时不会污染 run 版本；接口用 version 指当前任务版本，候选动作另传 candidate_version。
 - 超过 7 天的正文与引用原文被清除，保留来源 URL、时间和操作摘要；旧结果不能确认入库，重取资料建立新评审。
 
-- [ ] **Step 6：通过数据库与原 CRM 测试后提交迁移和存储模块。**
+过期清理限定为本次读取的页面或准备执行的单个候选，最多 50 行并使用 batch；不在每次读取时加载 1,000 个候选正文，也不逐行产生 1,000 次数据库调用。这是访问时清理，不承诺后台硬删除。
+
+- [x] **Step 6：通过数据库与原 CRM 测试后提交迁移和存储模块。**
 
 Run: node --test tests/screening-store.test.mjs tests/crm.test.mjs
 
@@ -982,7 +985,7 @@ test('a viewer cannot start or advance and consumes no model calls',async()=>{
 +  if(typeof action==='string' && action.startsWith('screening.')){
 +    return operateScreening({
 +      db,actor:a,action:action.slice('screening.'.length),input:v,runtime,
-+      crm:(name,value)=>operate(db,a,name,value,runtime)
++      crm:(name,value,guardedDb=db)=>operate(guardedDb,a,name,value,runtime)
 +    });
 +  }
 ~~~
@@ -1033,6 +1036,8 @@ plan 已有可用建议时重复请求返回已有结果；结果未知时必须
 | analyze | buildRoleInput、executeRole + AnalystResult；assertCitations | review |
 | review | buildRoleInput、executeRole + ReviewResult；assertCitations、afterReview | human / research / analyze |
 
+collect 第一次保存独立的 body.initialSnapshot（快照 ID、channel、videos、evidence、获取和过期时间）；研究扩充只更新当前资料，不覆盖初始快照。用于后续同输入对照，初始快照也适用同一过期清理规则。
+
 每次调用 reserve 与 event 都绑定当前租约；供应商原始 message 只在内存中使用。known schema failure 最多修复一次；unknown outcome 不进入修复分支。
 
 审查返回 request_evidence 时，下一次研究输入必须包含 review_feedback.requests；返回 revise_assessment 时，分析输入包含上次 assessment 和 review_feedback。成功工具结果通过 onEvidence 更新 videos 与 makeEvidence 后，再执行分析；不能只在研究者聊天上下文里补充资料而让分析者仍读旧快照。
@@ -1056,6 +1061,7 @@ Run: node --test tests/screening-service.test.mjs tests/screening-http.test.mjs 
 - Create: tests/helpers/screening-ready.mjs
 - Modify: lib/crm.mjs（link.save 的可选严格联系限制）
 - Modify: lib/screening/service.mjs（attach action）
+- Modify: lib/screening/store.mjs（租约内的入库检查点）
 - Test: tests/screening-attach.test.mjs
 
 - [ ] **Step 1：先写不覆盖旧记录、不突破联系限制的失败测试。**
@@ -1150,6 +1156,10 @@ if(requireContactable && c.do_not_contact)
 6. 若已有关联则返回原 link_id；否则调用 crm('link.save',fields)，status 固定待联系、require_contactable=true、next_followup 为空。
 7. 保存 link_id、人工操作人、备注和 attached 状态。并发确认由任务租约和现有唯一索引保护。
 
+内部 CRM 回调的第三个参数只由 attach 注入守卫数据库包装器。包装器在既有 CRM 写 batch 前原子校验当前 attach 租约、角色、任务及项目负责人；校验失败使整批回滚，避免在检查权限与创建档案之间发生转交时仍写入。它不由 HTTP 输入传入。入库检查点在有效租约内保存 creator_id/link_id 并保留租约，完成时再释放。
+
+匹配旧主页只接受可以解析成频道 ID 或 handle 的 YouTube 主页；不要用去掉 v 参数的通用 /watch URL 合并档案，因为旧 normalizeProfile 会清除查询参数。多个冲突结果要求用户显式选择经过身份核对的匹配项。
+
 - [ ] **Step 5：测试重复点击、部分完成后恢复、已有其他负责人、多个重复候选、DNC 竞态、已有洽谈状态、viewer 和 demo 模式；通过后提交。**
 
 Run: node --test tests/screening-attach.test.mjs tests/crm.test.mjs
@@ -1214,6 +1224,8 @@ export function screeningResults(run){
 ~~~
 
 createScreeningUI 的依赖限定为 getProject、getRole、api、refreshCRM、toast。公开方法：
+
+getRole() 返回当前 {id,role}，供界面区分负责人、管理员和只读成员；服务端仍重新验证权限。
 
 - open(projectId)：读取原项目 brief 和已有任务，进入新模块。
 - render()：返回表单、条件确认或结果视图。
@@ -1294,6 +1306,8 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
 - [ ] **Step 4：增加评估用 single 模式。**
 
 同一初始 YouTube 资料、同一已确认 brief，直接调用一次 analyst，不执行研究扩充和独立审查。run 中记录 mode=live、evaluation_variant=single 或 multi、数据快照 ID、模型和提示词版本；均不自动写入 CRM。对照报告同时注明多 Agent 额外取得的资料、调用量和耗时，不声称输入完全相同时发生了数据扩充。
+
+通过仅管理员可用的 screening.compare 操作，从已有任务未过期的 initialSnapshot 和 rubric 创建对照任务；新任务保存 source_run_id 和相同快照 ID。用户确认继承的条件后才执行，collect 使用保存的初始资料而不重新请求实时数据。不是只给两次不同时间的取数贴上相同快照标签。
 
 - [ ] **Step 5：用 1,000 条合成链接测试解析、分块初始化、分页、部分失败、20 人边界和恢复。**
 
