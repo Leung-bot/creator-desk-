@@ -702,7 +702,7 @@ Expected: PASS，模拟工具结果确实进入后续模型输入；不是预设
 - Create: lib/screening/workflow.mjs
 - Test: tests/screening-workflow.test.mjs
 
-- [ ] **Step 1：先写路由和返工上限测试。**
+- [x] **Step 1：先写路由和返工上限测试。**
 
 ~~~js
 import {test} from 'node:test';
@@ -726,8 +726,8 @@ test('the basic path has a research step after data collection',()=>{
 });
 ~~~
 
-- [ ] **Step 2：确认新测试失败。**
-- [ ] **Step 3：实现纯路由函数。**
+- [x] **Step 2：确认新测试失败。**
+- [x] **Step 3：实现纯路由函数。**
 
 ~~~js
 export function nextStage(stage){
@@ -751,10 +751,10 @@ export function canAttach(run,candidate){
 
 人工可以采纳与模型不同的判断，但必须留下原因；“资料不足”或“暂不符合”人选入库时，界面要求明确确认其缺口。这个动作仍不改变外联状态。
 
-- [ ] **Step 4：加入失败分类测试：数据 GET 失败可单项重试；MODEL_OUTCOME_UNKNOWN 必须进入 unknown_outcome；MODEL_SCHEMA 只开放一次已知结果的重做；达到预算进入人工或暂停，不当作 not_fit。**
+- [x] **Step 4：加入失败分类测试：数据 GET 失败可单项重试；MODEL_OUTCOME_UNKNOWN 必须进入 unknown_outcome；MODEL_SCHEMA 只开放一次已知结果的重做；达到预算进入人工或暂停，不当作 not_fit。**
 
 失败路由使用纯函数 afterFailure(candidate,error)，返回 {candidate,pause,retryable,requiresConfirmation}。保存 body.failedStage、errorCode 和简短 error；每个角色的 schemaRetries 独立计数，MODEL_SCHEMA / CITATION_INVALID 的第一次已知失败可留在当前步骤重做一次，第二次转 failed。MODEL_OUTCOME_UNKNOWN 转 unknown_outcome 且 requiresConfirmation=true，不消耗 schema 修复机会。普通取数错误转 failed，可手动重试；YOUTUBE_QUOTA / MODEL_RATE_LIMIT 同时要求暂停。CANDIDATE_BUDGET / TOOL_LIMIT 转 human 并保留 stopReason；BATCH_BUDGET 转 human 且暂停。所有路径保留累计 model_calls、原有评估和未知项，不生成 not_fit 评估。
-- [ ] **Step 5：测试通过并提交。**
+- [x] **Step 5：测试通过并提交。**
 
 Run: node --test tests/screening-workflow.test.mjs
 
@@ -899,6 +899,8 @@ Expected: 生成新的建表迁移；不得重建或删除既有 CRM/邮件表�
 | finishStep(db,actor,{runId,candidateId,leaseToken,next,event}) | 以相同租约和权限保存候选与事件、增加版本并释放租约；旧租约不能覆盖新结果 |
 | mutateRun(db,actor,{runId,version,change}) | 处理人工暂停、条件确认及批次开放；change 只能来自 service 内部白名单 |
 
+所有写守卫同时检查成员当前 active/role、任务负责人及原项目的当前负责人；管理员可以跨负责人操作。项目转交后，原负责人不能利用旧任务租约继续写入。人工候选决定使用单独的 mutateCandidate 接口（当前 run version + candidate_version），不增加 run 版本，避免把人工复核与调度锁混用；候选修改和事件仍须原子提交并拒绝活动租约。
+
 租约核心 SQL 必须把条件写入 UPDATE，而非只做“先查后改”：
 
 ~~~sql
@@ -943,6 +945,7 @@ Run: node --test tests/screening-store.test.mjs tests/crm.test.mjs
 
 **Files**
 - Create: lib/screening/service.mjs
+- Create: lib/screening/demo.mjs（明确标注的合成流程样例）
 - Modify: lib/crm.mjs（operate 函数入口）
 - Modify: app/api/crm/route.ts（读取白名单和内部依赖）
 - Test: tests/screening-service.test.mjs
@@ -1001,6 +1004,8 @@ const readActions=['state','activities','audit','screening.status','screening.li
 status 只返回 youtubeConfigured、modelConfigured、modelName、batchSize；list/get 使用当前团队身份，不能接受前端提供的 actor。create 读取原 project.brief，或使用已验证的 brief_override 作为本次快照；快照去除首尾空白后须为 1—5,000 字，空白时返回“请先填写产品和希望获得的内容”，不消耗模型调用。验证项目负责人/管理员权限后，使用请求 request_id 幂等初始化。不写入 crm_projects.brief。
 
 读取/写入入口用下列权限函数：
+
+为缺少凭据时的界面验收提供固定的“合成流程样例”。mode=demo 只使用服务端内置的虚构 brief、三个虚构频道和可复现的角色响应，使用同一控制器、工具循环、返工和人工复核路径；不请求外部 API，不分析用户粘贴的真实频道。页面和事件明确注明是固定样例、没有调用模型，不作为真实多 Agent 效果证明，不能写入正式 CRM。live 模式缺凭据仍返回 CONFIG_REQUIRED。
 
 ~~~js
 import {ScreeningError} from './contracts.mjs';
@@ -1218,6 +1223,8 @@ createScreeningUI 的依赖限定为 getProject、getRole、api、refreshCRM、t
 事件依次调用前面定义的 screening.* 操作。表单把 brief_override 传入 create；不调用 project.save。request_id 在创建表单时生成一次，网络失败后重试保持同一个 ID；用户修改载荷则生成新 ID。前端仅在当前视图、任务 running、没有进行中请求时自动调用一次 advance；成功返回后再安排下一次，暂停/离开后不启动新步骤。
 
 - [ ] **Step 4：在原项目卡增加 data-screening-project 按钮；render 分发到筛选模块。**
+
+接入状态旁提供“查看合成流程样例”；与真实筛选入口分开，说明使用固定虚构资料、没有调用模型，不能入库。整个样例任务保留此标记。
 
 只给 canEdit(project) 的人显示创建/推进按钮，viewer 可查看已有任务。事件调用 open 时传项目 ID。导入或确认成功后调用原 refresh 更新达人和关联列表。独立模块负责自身生命周期，邮件模块和原事件绑定保持原职责。
 
