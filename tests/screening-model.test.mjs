@@ -148,6 +148,48 @@ test('successful unreadable body is unknown; malformed success envelopes are inv
   }
 });
 
+test('choices must be an array even when an object has an indexed message', async () => {
+  const { api, calls } = await setup({ choices: { 0: { message: { content: '{}' } } } });
+  await assert.rejects(api.call(messages), errorCode('MODEL_INVALID_RESPONSE'));
+  assert.equal(calls.length, 1);
+});
+
+test('null tool call entries cannot provide a valid success message', async () => {
+  const { api, calls } = await setup({ choices: [{ message: { content: null, tool_calls: [null] } }] });
+  await assert.rejects(api.call(messages), errorCode('MODEL_INVALID_RESPONSE'));
+  assert.equal(calls.length, 1);
+});
+
+test('non-null malformed tool calls are rejected even alongside valid content', async () => {
+  const valid = { id: 'call1', type: 'function', function: { name: 'read_evidence', arguments: '{}' } };
+  for (const tool_calls of [
+    {}, 'invalid', [null], [[]], [{}],
+    [{ ...valid, id: '' }], [{ ...valid, id: '  ' }], [{ ...valid, id: 42 }],
+    [{ ...valid, type: 'other' }], [{ ...valid, function: null }], [{ ...valid, function: [] }],
+    [{ ...valid, function: {} }], [{ ...valid, function: { name: '', arguments: '{}' } }],
+    [{ ...valid, function: { name: '  ', arguments: '{}' } }],
+    [{ ...valid, function: { name: 42, arguments: '{}' } }],
+    [{ ...valid, function: { name: 'read_evidence' } }],
+    [{ ...valid, function: { name: 'read_evidence', arguments: {} } }],
+    [valid, null],
+  ]) {
+    const { api, calls } = await setup({ choices: [{ message: { content: '{}', tool_calls } }] });
+    await assert.rejects(api.call(messages), errorCode('MODEL_INVALID_RESPONSE'));
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('valid content permits absent, null or empty tool calls and retains transient message fields', async () => {
+  for (const optional of [{}, { tool_calls: null }, { tool_calls: [] }]) {
+    const message = { role: 'assistant', content: '{}', provider_field: 'transient', ...optional };
+    const { api } = await setup({ choices: [{ message }] });
+    assert.deepEqual((await api.call(messages)).message, message);
+  }
+  const message = { role: 'assistant', content: null, tool_calls: [{ id: 'call1', type: 'function', function: { name: 'read_evidence', arguments: 'executor parses this' } }] };
+  const { api } = await setup({ choices: [{ message }] });
+  assert.deepEqual((await api.call(messages)).message, message);
+});
+
 test('content JSON is left for the executor and no provider data is logged', async t => {
   const logged = [];
   for (const method of ['log', 'warn', 'error', 'info', 'debug']) t.mock.method(console, method, (...args) => logged.push(args));
