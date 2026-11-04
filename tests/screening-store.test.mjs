@@ -115,7 +115,7 @@ test('model budget limits and concurrent reservations remain atomic and collect 
  lease=await claimStep(db,actor,{runId:r.id,version:r.version});
  sqlite.prepare('UPDATE screening_candidates SET model_calls=11 WHERE id=?').run(lease.candidate.id);
  const result=await Promise.allSettled([1,2].map(()=>reserveCall(db,actor,{runId:r.id,candidateId:lease.candidate.id,leaseToken:lease.leaseToken})));
- assert.equal(result.filter(x=>x.status==='fulfilled').length,1);assert.equal((await readRun(db,r.id)).candidates[0].model_calls,12);
+ assert.equal(result.filter(x=>x.status==='fulfilled').length,1);assert.equal(result.find(x=>x.status==='rejected').reason.code,'CANDIDATE_BUDGET');assert.equal((await readRun(db,r.id)).candidates[0].model_calls,12);
  await rejects(()=>reserveCall(db,actor,{runId:r.id,candidateId:lease.candidate.id,leaseToken:lease.leaseToken}),'CANDIDATE_BUDGET');
  sqlite.prepare('UPDATE screening_runs SET batch_calls=242 WHERE id=?').run(r.id);
  await rejects(()=>reserveCall(db,actor,{runId:r.id,candidateId:lease.candidate.id,leaseToken:lease.leaseToken}),'BATCH_BUDGET');
@@ -166,4 +166,28 @@ test('expiry is page bounded and defers writes during an active lease while hidi
  sqlite.prepare('UPDATE screening_runs SET lease_until=? WHERE id=?').run(Date.now()+180000,r.id);
  const tail=await readRun(db,r.id,{offset:50});assert.ok(!JSON.stringify(tail.candidates).includes('SECRET'));
  assert.equal(sqlite.prepare("SELECT count(*) n FROM screening_candidates WHERE stage='expired'").get().n,50);
+}));
+
+test('expired paid lease recovery rejects a concurrent human candidate edit without clearing its lease',()=>withScreeningDb(async({db,sqlite,actor,project})=>{
+ let r=await running(db,actor,project,{input_text:'@alice'}),lease=await claimStep(db,actor,{runId:r.id,version:r.version});
+ r=await finishStep(db,actor,{runId:r.id,candidateId:lease.candidate.id,leaseToken:lease.leaseToken,next:{stage:'research'}});
+ lease=await claimStep(db,actor,{runId:r.id,version:r.version});
+ await reserveCall(db,actor,{runId:r.id,candidateId:lease.candidate.id,leaseToken:lease.leaseToken});
+ sqlite.prepare('UPDATE screening_runs SET lease_until=1 WHERE id=?').run(r.id);
+ const batch=db.batch;let once=true;
+ db.batch=async statements=>{
+  if(once){once=false;await mutateCandidate(db,actor,{runId:r.id,version:lease.run.version,candidateId:lease.candidate.id,candidateVersion:lease.candidate.version,change:{body:{...lease.candidate.body,humanNote:'Checked'}},event:{kind:'human_checked'}});}
+  return batch(statements);
+ };
+ await rejects(()=>claimStep(db,actor,{runId:r.id,version:lease.run.version}),'CONFLICT');
+ let read=await readRun(db,r.id);
+ assert.equal(read.lease_token,lease.leaseToken);assert.equal(read.version,lease.run.version);assert.equal(read.candidates[0].stage,'research');assert.equal(read.candidates[0].body.humanNote,'Checked');
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM screening_events WHERE kind='lease_expired'").get().n,0);
+ await rejects(()=>claimStep(db,actor,{runId:r.id,version:lease.run.version}),'NO_WORK');
+ read=await readRun(db,r.id);assert.equal(read.candidates[0].stage,'unknown_outcome');assert.equal(read.candidates[0].body.failedStage,'research');assert.equal(read.candidates[0].body.humanNote,'Checked');assert.equal(read.batch_calls,2);assert.equal(read.reserved_calls,2);
+}));
+test('two concurrent below-cap planner reservations both succeed',()=>withScreeningDb(async({db,actor,project})=>{
+ const r=await createRun(db,actor,input(project)),lease=await claimStep(db,actor,{runId:r.id,version:r.version,kind:'plan'});
+ await Promise.all([1,2].map(()=>reserveCall(db,actor,{runId:r.id,leaseToken:lease.leaseToken})));
+ const read=await readRun(db,r.id);assert.equal(read.planner_calls,2);assert.equal(read.batch_calls,2);assert.equal(read.reserved_calls,2);
 }));
