@@ -51,3 +51,21 @@ export const mailDrafts = sqliteTable('crm_mail_drafts', {
   replyId:text('reply_id').references(()=>mailMessages.id,{onDelete:'set null'}), payloadCipher:text('payload_cipher').notNull(),status:text('status').notNull().default('draft'),
   externalId:text('external_id'),lastError:text('last_error').notNull().default(''),version:integer('version').notNull().default(1),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()
 },t=>[index('crm_mail_draft_box').on(t.mailboxId,t.updatedAt)]);
+
+export const screeningRuns = sqliteTable('screening_runs', {
+  id:text('id').primaryKey(), projectId:text('project_id').notNull().references(()=>projects.id), ownerId:text('owner_id').notNull().references(()=>members.id),
+  requestId:text('request_id').notNull(), mode:text('mode').notNull(), status:text('status').notNull(), brief:text('brief').notNull(),
+  rubricJson:text('rubric_json'), rubricVersion:integer('rubric_version').notNull().default(1), settingsJson:text('settings_json').notNull().default('{}'),
+  manifestJson:text('manifest_json').notNull(), inputErrorsJson:text('input_errors_json').notNull(), inputCount:integer('input_count').notNull(),
+  activeUntil:integer('active_until').notNull().default(20), batchCalls:integer('batch_calls').notNull().default(0), reservedCalls:integer('reserved_calls').notNull().default(0), plannerCalls:integer('planner_calls').notNull().default(0),
+  leaseToken:text('lease_token'), leaseUntil:integer('lease_until').notNull().default(0), leaseStage:text('lease_stage'), leaseModelReserved:integer('lease_model_reserved').notNull().default(0),
+  version:integer('version').notNull().default(1), createdAt:text('created_at').notNull(), updatedAt:text('updated_at').notNull()
+}, t=>[uniqueIndex('screening_request').on(t.ownerId,t.requestId)]);
+export const screeningCandidates = sqliteTable('screening_candidates', {
+  id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>screeningRuns.id),position:integer('position').notNull(),inputKey:text('input_key').notNull(),channelId:text('channel_id'),
+  stage:text('stage').notNull(),bodyJson:text('body_json').notNull(),rework:integer('rework').notNull().default(0),modelCalls:integer('model_calls').notNull().default(0),
+  version:integer('version').notNull().default(1),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull()
+},t=>[uniqueIndex('screening_input').on(t.runId,t.inputKey),uniqueIndex('screening_channel').on(t.runId,t.channelId).where(sql`${t.channelId} IS NOT NULL`),index('screening_position').on(t.runId,t.position)]);
+export const screeningEvents = sqliteTable('screening_events', {
+  id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>screeningRuns.id),candidateId:text('candidate_id'),actorId:text('actor_id').notNull(),kind:text('kind').notNull(),role:text('role'),summaryJson:text('summary_json').notNull(),createdAt:text('created_at').notNull()
+},t=>[index('screening_event_time').on(t.runId,t.createdAt)]);
