@@ -444,7 +444,7 @@ git commit -m "feat: read YouTube channel evidence through official API"
 - Create: lib/screening/prompts.mjs
 - Test: tests/screening-model.test.mjs
 
-- [ ] **Step 1：为输出格式、越权字段和未知请求结果新增失败测试。**
+- [x] **Step 1：为输出格式、越权字段和未知请求结果新增失败测试。**
 
 ~~~js
 import {test} from 'node:test';
@@ -467,8 +467,8 @@ test('a timed out paid request is not automatically replayed', async () => {
 });
 ~~~
 
-- [ ] **Step 2：确认测试因导出缺失而失败。**
-- [ ] **Step 3：在 contracts.mjs 定义角色输出；全部使用 strict。**
+- [x] **Step 2：确认测试因导出缺失而失败。**
+- [x] **Step 3：在 contracts.mjs 定义角色输出；全部使用 strict。**
 
 ~~~js
 import {z} from 'zod';
@@ -501,7 +501,7 @@ export const ReviewResult = z.object({
 }).strict();
 ~~~
 
-- [ ] **Step 4：实现单次模型调用。默认地址固定为官方 DeepSeek；实际模型名由服务端配置。**
+- [x] **Step 4：实现单次模型调用。默认地址固定为官方 DeepSeek；实际模型名由服务端配置。**
 
 ~~~js
 import {ScreeningError} from './contracts.mjs';
@@ -545,7 +545,7 @@ export function createModel({apiKey='', model='', fetcher=fetch} = {}) {
 }
 ~~~
 
-- [ ] **Step 5：在 prompts.mjs 写入下面四段独立指令，输出格式附各自字段说明。**
+- [x] **Step 5：在 prompts.mjs 写入下面四段独立指令，输出格式附各自字段说明。**
 
 ~~~js
 export const ROLE_PROMPTS = {
@@ -556,7 +556,7 @@ export const ROLE_PROMPTS = {
 };
 ~~~
 
-- [ ] **Step 6：补测重定向、403、429、格式损坏、使用量缺失和日志中不出现密钥；通过后提交这三个模块及测试。**
+- [x] **Step 6：补测重定向、403、429、格式损坏、使用量缺失和日志中不出现密钥；通过后提交这三个模块及测试。**
 
 Run: node --test tests/screening-model.test.mjs
 
@@ -655,7 +655,11 @@ export function buildRoleInput(run,candidate){
       truncated:d.text.length>1000
     })),
     facts:{views:body.evidence?.views,audienceCountry:null,
-      declaredCountry:body.channel?.declaredCountry||null},
+      declaredCountry:body.channel?.declaredCountry||null,
+      subscribers:body.channel?.subscribers??null,
+      sample:(body.videos||[]).map(v=>({id:v.id,publishedAt:v.publishedAt??null,
+        duration:v.duration??null,views:v.views??null,likes:v.likes??null,
+        comments:v.comments??null}))},
     research:body.research||null,assessment:body.assessment||null,
     review_feedback:body.review||null
   };
@@ -915,6 +919,8 @@ finishStep 用 D1 batch 原子提交“版本守卫更新、候选检查点、�
 settings_json 保存 evaluation_variant（默认 multi）、模型名、提示词版本、初始资料快照标识和累计调用摘要；rubric_version 和 body.rubricVersion 在确认条件时固定。初筛不允许覆盖已确认的 rubric；编辑条件时创建新任务并记录来源任务 ID。
 
 createRun 的 position 从 0 开始，active_until 为本次开放范围的右侧边界。collect 发现同频道时，在同一守卫 batch 中把本次输入并入已有候选的 inputAliases，将新候选置为 duplicate 并保留 duplicate_of；不让第二份候选占用相同的非空 channel_id。
+
+批量初始化使用每批最多 50 条独立 prepared statements 的 db.batch，不按每行调用 first/run。单条 SQL 参数最多 100；禁止把 50 行拼成超过 100 个绑定参数的单条 INSERT。测试覆盖 1,000 行初始化和第 51 行批次失败后的恢复；统计实际 D1 调用次数，避免把本地 SQLite 不受同样限制误当成线上已验证。平台依据：https://developers.cloudflare.com/d1/platform/limits/ （2026-11-04 核实，batch 计为一次调用，语句参数限制仍逐条适用）。
 
 - [ ] **Step 5：写并运行以下数据库竞态测试。**
 
