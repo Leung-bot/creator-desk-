@@ -38,7 +38,8 @@ export function parseYouTubeInput(raw) {
   let url;
   try { url = new URL(candidate); } catch { throw invalid(); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !ALLOWED_HOSTS.has(url.hostname.toLowerCase())) throw invalid();
-  const parts = decodePath(url.pathname);
+  const pathname = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
+  const parts = decodePath(pathname);
   if (url.hostname.toLowerCase() === 'youtu.be') {
     if (parts.length !== 2 || !VIDEO_ID.test(parts[1])) throw invalid();
     return parsed('video', parts[1]);

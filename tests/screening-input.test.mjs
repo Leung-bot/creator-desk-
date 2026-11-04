@@ -14,6 +14,15 @@ test('parses channel IDs without changing case and handles with normalized ident
   assert.equal(result.duplicates, 1);
 });
 
+test('accepts one trailing slash on channel and video endpoints', () => {
+  const channelId = 'UC' + 'Ab'.repeat(11);
+  assert.equal(parseYouTubeInput('https://youtube.com/@demo/').key, 'handle:demo');
+  assert.equal(parseYouTubeInput(`https://youtube.com/channel/${channelId}/`).value, channelId);
+  for (const url of ['https://youtu.be/abcdefghijk/', 'https://youtube.com/watch/?v=abcdefghijk', 'https://youtube.com/shorts/abcdefghijk/', 'https://youtube.com/live/abcdefghijk/']) {
+    assert.equal(parseYouTubeInput(url).key, 'video:abcdefghijk');
+  }
+});
+
 test('accepts video URL forms and returns stable identity', () => {
   assert.deepEqual(parseYouTubeInput('https://youtu.be/abcdefghijk?t=5'), {kind:'video', value:'abcdefghijk', key:'video:abcdefghijk'});
   for (const url of ['https://youtube.com/watch?v=abcdefghijk','https://youtube.com/shorts/abcdefghijk','https://youtube.com/live/abcdefghijk']) {
