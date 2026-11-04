@@ -32,9 +32,15 @@ test('quota, malformed, non JSON, and network failures are sanitized',async()=>{
 test('unknown dates remain absent and follow dated videos; missing metrics are not zero',async()=>{
  const {api}=setup([items({contentDetails:{videoId:'undated'}},{contentDetails:{videoId:'dated'}}),items(video('undated',{snippet:{channelId:'UCdemo'},statistics:{viewCount:'bad',likeCount:'0',commentCount:'-2'},contentDetails:{}}),video('dated'))]);
  const rows=await api.uploads({id:'UCdemo',uploadsId:'UUdemo'});
- assert.deepEqual(rows.map(row=>row.id),['dated','undated']);assert.equal(rows[1].publishedAt,undefined);assert.equal(rows[1].views,null);assert.equal(rows[1].likes,0);assert.equal(rows[1].comments,null);assert.equal(rows[1].duration,null);
+ assert.deepEqual(rows.map(row=>row.id),['dated','undated']);assert.equal(rows[1].publishedAt,null);assert.equal(rows[1].views,null);assert.equal(rows[1].likes,0);assert.equal(rows[1].comments,null);assert.equal(rows[1].duration,null);
 });
 test('all documented quota reasons and malformed items are classified safely',async()=>{
  for(const reason of ['dailyLimitExceeded','rateLimitExceeded']){const {api}=setup([Response.json({error:{errors:[{reason}]}},{status:403})]);await assert.rejects(api.resolve({kind:'handle',value:'demo'}),code('YOUTUBE_QUOTA'));}
  for(const body of [{items:null},{items:[null]},{items:[[]]},{items:[{}]}]){const {api}=setup([body]);await assert.rejects(api.resolve({kind:'handle',value:'demo'}),code('YOUTUBE_RESPONSE'));}
 });
+
+test('malformed playlist references and video IDs reject rather than fabricate evidence',async()=>{
+ for(const row of [{},{contentDetails:{}},{contentDetails:{videoId:''}},{contentDetails:{videoId:12}}]){const {api}=setup([items(row)]);await assert.rejects(api.uploads({id:'UCdemo',uploadsId:'UUdemo'}),code('YOUTUBE_RESPONSE'));}
+ for(const id of [undefined,'',12]){const {api}=setup([items({contentDetails:{videoId:'valid'}}),items({...video('valid'),id})]);await assert.rejects(api.uploads({id:'UCdemo',uploadsId:'UUdemo'}),code('YOUTUBE_RESPONSE'));}
+});
+test('quota reasons in any upstream error entry are recognized',async()=>{const {api}=setup([Response.json({error:{errors:[{reason:'other'},{reason:'quotaExceeded'}],message:secret}},{status:403})]);await assert.rejects(api.resolve({kind:'handle',value:'demo'}),code('YOUTUBE_QUOTA'));});
