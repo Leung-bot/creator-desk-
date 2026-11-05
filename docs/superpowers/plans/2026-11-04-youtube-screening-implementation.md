@@ -1267,7 +1267,7 @@ Run: node --test tests/screening-frontend.test.mjs tests/frontend.test.mjs
 - Modify: lib/screening/service.mjs（单 Agent 对照模式，仅管理员评估）
 - Modify: lib/screening/store.mjs（有界、可恢复的对照快照初始化）
 
-- [ ] **Step 1：先验证缺少人工标注时不产出虚假准确率。**
+- [x] **Step 1：先验证缺少人工标注时不产出虚假准确率。**
 
 ~~~js
 import {test} from 'node:test';
@@ -1286,8 +1286,8 @@ test('metrics retain counts, disagreements and unknown labels',()=>{
 });
 ~~~
 
-- [ ] **Step 2：确认缺少评估模块导致失败。**
-- [ ] **Step 3：实现可导入且可命令行执行的评估函数。**
+- [x] **Step 2：确认缺少评估模块导致失败。**
+- [x] **Step 3：实现可导入且可命令行执行的评估函数。**
 
 ~~~js
 import {readFile} from 'node:fs/promises';
@@ -1309,7 +1309,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
 }
 ~~~
 
-- [ ] **Step 4：增加评估用 single 模式。**
+- [x] **Step 4：增加评估用 single 模式。**
 
 同一初始 YouTube 资料、同一已确认 brief，直接调用一次 analyst，不执行研究扩充和独立审查。run 中记录 mode=live、evaluation_variant=single 或 multi、数据快照 ID、模型和提示词版本；均不自动写入 CRM。对照报告同时注明多 Agent 额外取得的资料、调用量和耗时，不声称输入完全相同时发生了数据扩充。
 
@@ -1317,15 +1317,15 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
 
 对照入口每次最多复制 20 个已有初始快照的候选；默认选取源任务已开放、具备频道 ID 和初始快照的前 20 个。复制保留原获取和过期时间，不延长缓存有效期。条件确认须保持继承的 brief 与 rubric 一致，修改条件应新建普通任务。初始化用有当前管理员权限和版本守卫的 batch 完成；中断可按同一 request_id 恢复，未完成初始化时不能执行模型。所有调用和返工仍按实际记录，不把失败重试隐去。
 
-- [ ] **Step 5：用 1,000 条合成链接测试解析、分块初始化、分页、部分失败、20 人边界和恢复。**
+- [x] **Step 5：用 1,000 条合成链接测试解析、分块初始化、分页、部分失败、20 人边界和恢复。**
 
 这一步只能报告队列/输入能力，不得报告为已经筛选 1,000 位真实达人。
 
-- [ ] **Step 6：在报告中给出真实采样和人工标注表结构。**
+- [x] **Step 6：在报告中给出真实采样和人工标注表结构。**
 
 每位候选记录 id、人工建议、系统建议、人工是否认可理由、是否存在无依据结论、未知项、人工查阅时间、工具输入/补料/复核时间、调用量及模型版本。没有收集到的数据保持未测量，不写比例或提升数字。真实结果由 Task 12 联调后填入。
 
-- [ ] **Step 7：测试并提交评估工具；报告明确区分合成测试、模拟模型测试和真实联调。**
+- [x] **Step 7：测试并提交评估工具；报告明确区分合成测试、模拟模型测试和真实联调。**
 
 Run: node --test tests/screening-evaluation.test.mjs tests/screening-input.test.mjs tests/screening-store.test.mjs
 
