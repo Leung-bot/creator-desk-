@@ -23,7 +23,7 @@ CreatorDesk 是已有的红人 CRM 网站。本次扩展在项目页增加 YouTu
 3. 每批打开 20 个候选，先获取频道公开元数据和前 10 条上传视频资料。
 4. researcher 在当前频道的受限工具范围内补资料，视频列表最多扩展到 20 条。
 5. analyst 给出 `priority`、`consider`、`not_fit` 或 `insufficient`，附原文引用和缺口。
-6. reviewer 返回 `ready`、`request_evidence` 或 `revise`；最多返工两轮。
+6. reviewer 返回 `ready_for_human`、`request_evidence` 或 `revise_assessment`；最多返工两轮。
 7. 人工阅读依据、填写说明并确认后，才可连接到已有 CRM。
 
 planner 每个任务运行一次；analyst 和 reviewer 使用独立上下文。
@@ -82,7 +82,7 @@ npm run dev -- --hostname 127.0.0.1 --port 5173
 本地 HTTP 与实际 Miniflare D1 已验证合成样例到 3 个待人工处理候选，
 以及合成本地 live fixture 的连接和重放；不是实际外部 API 验证。
 桌面及 360px 视觉验收尚未完成；浏览器自动化曾超时。
-最终构建、发布和线上验收由交付阶段另行确认，此处不宣称已经上线。
+构建与部署结果以[交付记录](docs/superpowers/progress/2026-11-04-youtube-screening.md)为准。
 
 ```sh
 node --test tests/*.test.mjs

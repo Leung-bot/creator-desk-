@@ -78,7 +78,7 @@ node --test tests/screening-release.test.mjs
 node --test tests/*.test.mjs
 ```
 
-截至 2026-11-05，287 项自动化测试通过（含清理脚本 5 项文件系统测试）。本地 HTTP+实际 Miniflare D1 的合成流程及本地 live fixture 连接/重放已验证；这不包含真实 API 或模型。桌面与 360px 视觉检查未完成，最终构建、发布与线上验证需另行确认。
+截至 2026-11-05，287 项自动化测试通过（含清理脚本 5 项文件系统测试）。本地 HTTP+实际 Miniflare D1 的合成流程及本地 live fixture 连接/重放已验证；这不包含真实 API 或模型。桌面与 360px 视觉检查未完成。构建与部署结果以[交付记录](superpowers/progress/2026-11-04-youtube-screening.md)为准。
 
 发布负责人按以下顺序执行，不得并发写 dist：
 
