@@ -87,6 +87,7 @@
 | screening.retry | run_id、candidate_id、version、candidate_version、confirm_unknown | 重试指定项；未知模型结果要求显式确认 |
 | screening.decide | run_id、candidate_id、version、candidate_version、decision、note | 人工暂缓或不采纳 |
 | screening.attach | run_id、candidate_id、version、candidate_version、note，可选 acknowledge_gaps / existing_creator_id | 人工确认后关联 CRM；冲突时返回 needs_selection 和可核对的匹配项 |
+| screening.compare | source_run_id、request_id、evaluation_variant，可选 candidate_ids（最多 20 个） | 仅管理员；从同一初始快照和条件建立待确认的 single / multi 对照任务 |
 
 读取用 GET，写入用 POST。GET 白名单只新增 status、list、get。用户不能从请求中指定模型地址、工具名称、密钥、负责人或任意数据库表。
 
@@ -1177,7 +1178,7 @@ Run: node --test tests/screening-attach.test.mjs tests/crm.test.mjs
 - Modify: public/workspace.html（样式和资源版本）
 - Test: tests/screening-frontend.test.mjs
 
-- [ ] **Step 1：用现有 frontend.test.mjs 的 DOM 测试方式新增入口和状态测试。**
+- [x] **Step 1：用现有 frontend.test.mjs 的 DOM 测试方式新增入口和状态测试。**
 
 ~~~js
 import {test} from 'node:test';
@@ -1200,8 +1201,8 @@ test('unprocessed and failed candidates are not shown as rejected',()=>{
 });
 ~~~
 
-- [ ] **Step 2：确认新模块缺失导致失败。**
-- [ ] **Step 3：先实现独立的纯渲染函数，再增加事件控制器。**
+- [x] **Step 2：确认新模块缺失导致失败。**
+- [x] **Step 3：先实现独立的纯渲染函数，再增加事件控制器。**
 
 ~~~js
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({
@@ -1238,22 +1239,22 @@ getRole() 返回当前 {id,role}，供界面区分负责人、管理员和只读
 
 事件依次调用前面定义的 screening.* 操作。表单把 brief_override 传入 create；不调用 project.save。request_id 在创建表单时生成一次，网络失败后重试保持同一个 ID；用户修改载荷则生成新 ID。前端仅在当前视图、任务 running、没有进行中请求时自动调用一次 advance；成功返回后再安排下一次，暂停/离开后不启动新步骤。
 
-- [ ] **Step 4：在原项目卡增加 data-screening-project 按钮；render 分发到筛选模块。**
+- [x] **Step 4：在原项目卡增加 data-screening-project 按钮；render 分发到筛选模块。**
 
 接入状态旁提供“查看合成流程样例”；与真实筛选入口分开，说明使用固定虚构资料、没有调用模型，不能入库。整个样例任务保留此标记。
 
 只给 canEdit(project) 的人显示创建/推进按钮，viewer 可查看已有任务。事件调用 open 时传项目 ID。导入或确认成功后调用原 refresh 更新达人和关联列表。独立模块负责自身生命周期，邮件模块和原事件绑定保持原职责。
 
-- [ ] **Step 5：加证据抽屉与人工操作。**
+- [x] **Step 5：加证据抽屉与人工操作。**
 
 展示指标样本、原文引用、YouTube 来源链接、获取时间、缺失项和审查返工记录。链接仅允许固定 YouTube 主机；全部外部文本转义。人工确认输入备注，按钮提交 candidate_id + version + candidate_version；提交期间禁用重复操作。过期资料只展示历史摘要和“用原链接新建筛选”，不提供确认入库。
 
-- [ ] **Step 6：测试旧响应不能覆盖新项目、暂停后无自动调用、离开后不继续推进、20 人批次结束不自动开放后续候选、未知请求重试需显式勾选、人工确认后原 CRM 刷新。**
-- [ ] **Step 7：补筛选模块样式并进行 360px 与桌面检查，避免修改全局样式。**
+- [x] **Step 6：测试旧响应不能覆盖新项目、暂停后无自动调用、离开后不继续推进、20 人批次结束不自动开放后续候选、未知请求重试需显式勾选、人工确认后原 CRM 刷新。**
+- [x] **Step 7：补筛选模块样式并进行 360px 与桌面检查，避免修改全局样式。**
 
 screening.css 只使用 .screening-* 前缀，复用原 .panel、.primary、.notice。窄屏字段上下排列；状态配文字，不只靠颜色；运行进度与错误用可访问的 status/alert。
 
-- [ ] **Step 8：通过前端及原回归测试后提交。**
+- [x] **Step 8：通过前端及原回归测试后提交。**
 
 Run: node --test tests/screening-frontend.test.mjs tests/frontend.test.mjs
 
@@ -1264,6 +1265,7 @@ Run: node --test tests/screening-frontend.test.mjs tests/frontend.test.mjs
 - Create: tests/screening-evaluation.test.mjs
 - Create: docs/youtube-screening-evaluation.md
 - Modify: lib/screening/service.mjs（单 Agent 对照模式，仅管理员评估）
+- Modify: lib/screening/store.mjs（有界、可恢复的对照快照初始化）
 
 - [ ] **Step 1：先验证缺少人工标注时不产出虚假准确率。**
 
@@ -1313,6 +1315,8 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
 
 通过仅管理员可用的 screening.compare 操作，从已有任务未过期的 initialSnapshot 和 rubric 创建对照任务；新任务保存 source_run_id 和相同快照 ID。用户确认继承的条件后才执行，collect 使用保存的初始资料而不重新请求实时数据。不是只给两次不同时间的取数贴上相同快照标签。
 
+对照入口每次最多复制 20 个已有初始快照的候选；默认选取源任务已开放、具备频道 ID 和初始快照的前 20 个。复制保留原获取和过期时间，不延长缓存有效期。条件确认须保持继承的 brief 与 rubric 一致，修改条件应新建普通任务。初始化用有当前管理员权限和版本守卫的 batch 完成；中断可按同一 request_id 恢复，未完成初始化时不能执行模型。所有调用和返工仍按实际记录，不把失败重试隐去。
+
 - [ ] **Step 5：用 1,000 条合成链接测试解析、分块初始化、分页、部分失败、20 人边界和恢复。**
 
 这一步只能报告队列/输入能力，不得报告为已经筛选 1,000 位真实达人。
@@ -1331,11 +1335,17 @@ Run: node --test tests/screening-evaluation.test.mjs tests/screening-input.test.
 - Create: docs/youtube-screening-setup.md
 - Modify: README.md
 - Modify: docs/youtube-screening-evaluation.md
+- Create: docs/youtube-screening-project-case.md（基于实际完成情况的求职案例）
+- Create: scripts/seed-local-preview.sql（仅本地预览的虚构项目与模拟登录账号，不放入生产迁移）
+- Create: scripts/prepare-screening-release.mjs（只清理 dist 内生成的本地环境文件，防止预览配置进入发布包）
+- Test: tests/screening-release.test.mjs
 - Modify: .openai/hosting.json（仅在 Sites 源/构建流程要求时，保留原 project_id 与 DB）
 
 - [ ] **Step 1：记录配置名与接入状态。**
 
 服务端配置 YOUTUBE_API_KEY、DEEPSEEK_API_KEY、DEEPSEEK_MODEL。使用站点秘密配置机制，不能提交 .env、不能在聊天或截图展示密钥。缺少任一配置时页面能解释尚不能真实执行，而不是演示假结果。管理员连接配置后日常只使用 brief 和链接。
+
+2026-11-05 用户确认尚无 YouTube 凭据，先交付样例模式。已准备 Git 忽略的 .dev.vars，凭据字段为空；真实验证保留待办。Cloudflare Vite 插件会为本地构建预览生成 dist 下的 .dev.vars，当前打包器会复制整个 dist；生产打包前须清理生成的 .env* / .dev.vars* 文件。只清理构建输出，不触及项目根目录配置，并检查发布包不含这些文件。
 
 - [ ] **Step 2：运行全部自动化测试与构建。**
 
