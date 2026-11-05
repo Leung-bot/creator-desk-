@@ -61,6 +61,7 @@ function crmHarness(onImport = rows => Response.json({ items: rows.map((row, i) 
     parseCSV, csvText, csvHeaders, Blob,
     URL: { createObjectURL(blob) { const id = 'blob:' + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL() {} },
     createMailUI: () => ({ loadStatus: async () => {}, afterRender() {} }),
+    createScreeningUI: () => ({open:async()=>{},render:()=>'',afterRender(){},leave(){}}),
     fetch: async (_url, options) => {
       if (options?.method !== 'POST') return Response.json(state);
       const { action, input } = JSON.parse(options.body);

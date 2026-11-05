@@ -1,0 +1,27 @@
+.screening-entry{padding:0 24px 20px;display:flex;justify-content:flex-end}
+.screening-root,.screening-page{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.screening-page .panel{margin-bottom:20px}
+.screening-page h2{margin:0 0 16px}
+.screening-form{display:grid;gap:18px;max-width:820px}
+.screening-page label{display:grid;gap:8px;min-width:0;font-weight:500}
+.screening-page textarea,.screening-page select{box-sizing:border-box;width:100%;min-width:0;max-width:100%;border:1px solid var(--line,#dde3de);border-radius:8px;background:#fff;padding:12px;font:inherit;color:inherit}
+.screening-page textarea{resize:vertical;line-height:1.6}
+.screening-page small{font-weight:400;color:var(--muted,#6a756e)}
+.screening-page button{max-width:100%;white-space:normal}
+.screening-page input[type=checkbox]{width:18px;height:18px;accent-color:var(--sage,#45755c)}
+.screening-page label:has(input[type=checkbox]){display:flex;align-items:flex-start;font-weight:400;margin:16px 0}
+.screening-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.screening-candidate{border-top:1px solid var(--line,#dde3de);padding:20px 0}
+.screening-candidate h3{margin:0 0 10px}
+.screening-evidence{background:var(--soft,#f6f8f5);border-radius:8px;padding:18px;margin:14px 0}
+.screening-evidence h4{margin:24px 0 12px}
+.screening-evidence details{margin:12px 0}
+.screening-evidence blockquote{border-left:3px solid #819e88;margin:12px 0;padding:8px 14px}
+.screening-pre{white-space:pre-wrap}
+.screening-table{max-width:100%;overflow-x:auto}
+.screening-table table{font-size:12px;width:100%;border-collapse:collapse}
+.screening-table td,.screening-table th{padding:9px;text-align:left;vertical-align:top;white-space:normal;min-width:65px}
+.screening-events{padding-left:22px}
+.screening-events li{padding:8px 0}
+.screening-human{border-top:1px solid #dde3de;margin-top:18px;padding-top:18px}
+@media(max-width:600px){.screening-entry{padding:0 18px 18px}.screening-page .heading{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.screening-page .panel{padding:18px}.screening-form{grid-template-columns:minmax(0,1fr)}.screening-actions{flex-direction:column;align-items:stretch}.screening-evidence{padding:12px}.screening-page h1{font-size:26px}}
