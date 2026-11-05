@@ -101,6 +101,6 @@ node scripts/prepare-screening-release.mjs
 
 - [本地配置、恢复与发布检查](docs/youtube-screening-setup.md)
 - [评估方法与管理员对照 API](docs/youtube-screening-evaluation.md)
-- [求职项目案例与个人贡献边界](docs/youtube-screening-project-case.md)
+- [项目设计与验证](docs/youtube-screening-design-and-validation.md)
 - 核心代码：`lib/screening/`；页面交互：`public/crm-screening.mjs`。
 - 数据库变更：`drizzle/0002_youtube_screening.sql`；测试：`tests/screening-*.test.mjs`。

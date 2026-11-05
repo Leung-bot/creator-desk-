@@ -4,7 +4,7 @@
 
 本地 HTTP 与实际 Miniflare D1 已验证合成样例推进到 3 个待人工处理候选，以及本地合成 live fixture 的 CRM 连接与重放；不属于真实 API/模型验证。当前没有 YouTube key，DeepSeek 尚未配置。默认请求配置名 `deepseek-flash` 不代表实测基准。
 
-先按 [运行指南](youtube-screening-setup.md) 初始化并查看「查看合成流程样例」；产品边界见 [README](../README.md)，求职陈述见 [项目案例](youtube-screening-project-case.md)。样例不能入库，也不能用作 single/multi 真实效果对照。
+先按 [运行指南](youtube-screening-setup.md) 初始化并查看「查看合成流程样例」；产品边界见 [README](../README.md)，设计取舍见 [项目设计与验证](youtube-screening-design-and-validation.md)。样例不能入库，也不能用作 single/multi 真实效果对照。
 
 ## 本地标注与计算
 
