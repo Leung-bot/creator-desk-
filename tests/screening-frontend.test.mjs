@@ -665,3 +665,80 @@ test('late planner result cannot replace criteria for a newly opened project', a
   assert.ok(!h.root.innerHTML.includes('OLD LATE CRITERIA'));
   h.ui.leave();
 });
+
+test('unrelated candidate advance retains expanded evidence, merged events and human note focus/caret', async () => {
+  const pending = defer();
+  const reviewed = humanCandidate();
+  const original = base({candidates: [reviewed, {id: 'working', stage: 'research', body: {}}]});
+  const h = harness((action, input) => action === 'screening.advance' ? pending.promise : input.candidate_id ? {...original, candidateEvents: [{id: 'retained', candidate_id: 'c1', kind: 'step', summary: {reason: 'older retained event'}}]} : original);
+  await h.ui.open('p1');
+  h.ui.afterRender();
+  await h.click('select', 'r1');
+  await h.click('continue');
+  await new Promise(r => setTimeout(r, 175));
+  let textarea = null;
+  const detail = {
+    html: '',
+    set innerHTML(value) {
+      this.html = value;
+      const match = value.match(/data-screening-note="c1"[^>]*>([^<]*)<\/textarea>/);
+      textarea = match ? {
+        dataset: {screeningNote: 'c1'},
+        value: match[1], selectionStart: 0, selectionEnd: 0,
+        focus() { document.activeElement = this; },
+        setSelectionRange(start, end, direction) { this.selectionStart = start; this.selectionEnd = end; this.selectionDirection = direction; }
+      } : null;
+    },
+    get innerHTML() { return this.html; }
+  };
+  await h.click('evidence', 'c1', {'[data-screening-detail="c1"]': detail});
+  let rootHTML = h.root.innerHTML;
+  Object.defineProperty(h.root, 'innerHTML', {
+    get: () => rootHTML,
+    set(value) { rootHTML = value; detail.innerHTML = ''; document.activeElement = null; }
+  });
+  h.root.querySelector = selector => selector === '[data-screening-detail="c1"]' ? detail : selector === '[data-screening-note="c1"]' ? textarea : null;
+  h.root.contains = node => node === textarea;
+  textarea.value = 'review note in progress';
+  h.root.oninput({target: textarea});
+  textarea.focus();
+  textarea.setSelectionRange(4, 11, 'backward');
+  const originalTextarea = textarea;
+  pending.resolve(base({version: 2, status: 'batch_complete', candidates: [reviewed, {id: 'working', stage: 'analyze', body: {}}], events: [{id: 'new', candidate_id: 'c1', kind: 'step', summary: {reason: 'new relevant event'}}]}));
+  await tick();
+  assert.match(detail.innerHTML, /资料与依据/);
+  assert.match(detail.innerHTML, /older retained event/);
+  assert.match(detail.innerHTML, /new relevant event/);
+  assert.notEqual(textarea, originalTextarea);
+  assert.equal(textarea.value, 'review note in progress');
+  assert.equal(document.activeElement, textarea);
+  assert.equal(textarea.selectionStart, 4);
+  assert.equal(textarea.selectionEnd, 11);
+  assert.equal(textarea.selectionDirection, 'backward');
+  h.ui.leave();
+});
+
+test('advance clears expanded details when their candidate expires or leaves the current page', async () => {
+  for (const candidates of [[humanCandidate({stage: 'expired'})], []]) {
+    const pending = defer();
+    const original = base({candidates: [humanCandidate()]});
+    const h = harness(action => action === 'screening.advance' ? pending.promise : original);
+    await h.ui.open('p1');
+    h.ui.afterRender();
+    await h.click('select', 'r1');
+    await h.click('continue');
+    await new Promise(r => setTimeout(r, 175));
+    const detail = {innerHTML: ''};
+    await h.click('evidence', 'c1', {'[data-screening-detail="c1"]': detail});
+    assert.match(detail.innerHTML, /资料与依据/);
+    let rootHTML = h.root.innerHTML;
+    Object.defineProperty(h.root, 'innerHTML', {
+      get: () => rootHTML,
+      set(value) { rootHTML = value; detail.innerHTML = ''; }
+    });
+    pending.resolve(base({version: 2, status: 'batch_complete', candidates}));
+    await tick();
+    assert.equal(detail.innerHTML, '');
+    h.ui.leave();
+  }
+});

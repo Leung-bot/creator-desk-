@@ -143,8 +143,21 @@ export function createScreeningUI({
   function paint() {
     const el = root();
     if (el && projectId) {
+      const active = document.activeElement;
+      const editing = detail && active?.dataset?.screeningNote === detail.id && el.contains?.(active) ? {
+        id: detail.id, value: active.value,
+        start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection
+      } : null;
+      if (editing) notes.set(editing.id, editing.value);
       el.innerHTML = content();
       afterRender();
+      if (editing && detail?.id === editing.id) {
+        const restored = el.querySelector(`[data-screening-note="${editing.id}"]`);
+        if (typeof restored?.focus === 'function') restored.focus({preventScroll: true});
+        if (typeof restored?.setSelectionRange === 'function' && Number.isInteger(editing.start) && Number.isInteger(editing.end)) {
+          restored.setSelectionRange(editing.start, editing.end, editing.direction);
+        }
+      }
     }
   }
   const readField = (form, name) => form.elements?.[name]?.value ?? '';
@@ -264,8 +277,22 @@ export function createScreeningUI({
     try {
       const value = await pending;
       if (!current(g, r) || run?.id !== id) return;
+      if (detail) {
+        const retained = value.candidates?.find(c => c.id === detail.id);
+        const expiresAt = retained?.body?.expiresAt;
+        if (!retained || retained.stage === 'expired' || retained.body?.expired || expiresAt && Date.parse(expiresAt) <= Date.now()) {
+          detail = null;
+          detailGeneration++;
+        } else {
+          // Keep older candidate history even when it has fallen outside the run's latest events.
+          const events = new Map(detail.events.map(event => [event.id, event]));
+          for (const event of value.events || []) {
+            if (event.candidate_id === detail.id) events.set(event.id, event);
+          }
+          detail = {...detail, events: [...events.values()]};
+        }
+      }
       run = value;
-      detail = null;
       paint();
     } catch (e) {
       if (current(g, r)) {
