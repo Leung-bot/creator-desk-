@@ -74,7 +74,7 @@ for(const change of ['project_transfer','deactivation'])test(`fresh ${change} in
 }));
 test('candidate edit after initial read but before claim rejects stale approval',()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);const original=ctx.db.prepare;
- ctx.db.prepare=sql=>{if(sql==='SELECT id,name,owner_id,platform,handle,profile_url,do_not_contact FROM crm_creators')ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);return original(sql);};
+ ctx.db.prepare=sql=>{if(sql==='SELECT id,name,owner_id,platform,handle,profile_url,do_not_contact,version FROM crm_creators')ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);return original(sql);};
  await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'screening_events'),0);
 }));
 test('candidate CAS at final checkpoint rolls back approval and false attached event',()=>withScreeningDb(async ctx=>{
@@ -138,4 +138,28 @@ test('correct canonical match remains authoritative alongside another stale shar
  await creator(ctx,{profile_url:`https://youtube.com/channel/UC${'Cd'.repeat(11)}`});
  const correct=await creator(ctx,{handle:'changed',profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
  assert.equal((await attach(ctx,input(ready))).creator_id,correct.id);assert.equal(count(ctx,'crm_links'),1);assert.equal(count(ctx,'crm_creators'),2);
+}));
+test('partial retry rejects a checkpoint creator edited into a different channel through CRM',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
+ await assert.rejects(operateScreening({db:ctx.db,actor:ctx.actor,action:'attach',input:input(ready),crm:async(name,value,guarded)=>{if(name==='link.save')throw Error('synthetic link failure');return operate(guarded,ctx.actor,name,value);}}));
+ const current=await readRun(ctx.db,ready.run.id),saved=ctx.sqlite.prepare('SELECT * FROM crm_creators WHERE id=?').get(current.candidates[0].body.attach.creator_id);
+ await operate(ctx.db,ctx.actor,'creator.save',{...saved,profile_url:`https://youtube.com/channel/UC${'Cd'.repeat(11)}`,handle:'unrelated'});
+ const auditBefore=count(ctx,'crm_audit'),eventsBefore=count(ctx,'screening_events');
+ await assert.rejects(attach(ctx,input({run:current,candidate:current.candidates[0]})),e=>e.code==='IDENTITY_CONFLICT');
+ assert.equal(count(ctx,'crm_links'),0);assert.equal(count(ctx,'crm_creators'),1);assert.equal(count(ctx,'crm_audit'),auditBefore);assert.equal(count(ctx,'screening_events'),eventsBefore);
+ const after=await readRun(ctx.db,ready.run.id);assert.equal(after.candidates[0].stage,'human');assert.equal(after.candidates[0].body.humanDecision,undefined);
+}));
+for(const batchNumber of [2,4])test(`creator identity edit immediately before attachment batch ${batchNumber} cannot approve or write`,()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),old=await creator(ctx,{profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
+ const original=ctx.db.batch;let batches=0;
+ ctx.db.batch=statements=>{batches++;if(batches===batchNumber)ctx.sqlite.prepare('UPDATE crm_creators SET profile_url=?,handle=?,version=version+1 WHERE id=?').run(`https://youtube.com/channel/UC${'Cd'.repeat(11)}`,'unrelated',old.id);return original(statements);};
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');
+ const after=await readRun(ctx.db,ready.run.id);assert.equal(after.candidates[0].stage,'human');assert.equal(after.candidates[0].body.humanDecision,undefined);assert.equal(ctx.sqlite.prepare("SELECT count(*) n FROM screening_events WHERE kind='attached'").get().n,0);
+ if(batchNumber===2)assert.equal(count(ctx,'crm_links'),0);
+}));
+test('new creator identity is pinned before its first attachment checkpoint',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),original=ctx.db.batch;let batches=0;
+ ctx.db.batch=statements=>{batches++;if(batches===2)ctx.sqlite.prepare('UPDATE crm_creators SET profile_url=?,handle=?,version=version+1').run(`https://youtube.com/channel/UC${'Cd'.repeat(11)}`,'unrelated');return original(statements);};
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');
+ const after=await readRun(ctx.db,ready.run.id);assert.equal(count(ctx,'crm_creators'),1);assert.equal(count(ctx,'crm_links'),0);assert.equal(after.candidates[0].stage,'human');assert.equal(after.candidates[0].body.attach,undefined);assert.equal(after.candidates[0].body.humanDecision,undefined);
 }));
