@@ -119,3 +119,17 @@ test('ready priority verdict attaches with ordinary human note and no gap acknow
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(ready.candidate.body),ready.candidate.id);
  const result=await attach(ctx,input(ready));assert.ok(result.link_id);
 }));
+for(const selectConflict of [false,true])test(`contradictory canonical ID blocks shared-handle reuse${selectConflict?' even with explicit selection':''}`,()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
+ const wrong=await creator(ctx,{profile_url:`https://youtube.com/channel/UC${'Cd'.repeat(11)}`});
+ if(selectConflict)await creator(ctx,{handle:'changed',profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
+ const before={creators:count(ctx,'crm_creators'),audit:count(ctx,'crm_audit')};
+ await assert.rejects(attach(ctx,input(ready,selectConflict?{existing_creator_id:wrong.id}:{})),e=>e.code==='IDENTITY_CONFLICT');
+ assert.equal(count(ctx,'crm_creators'),before.creators);assert.equal(count(ctx,'crm_audit'),before.audit);assert.equal(count(ctx,'crm_links'),0);assert.equal(count(ctx,'screening_events'),0);
+ const current=await readRun(ctx.db,ready.run.id);assert.equal(current.lease_token,null);assert.equal(current.candidates[0].stage,'human');assert.equal(current.candidates[0].body.humanDecision,undefined);
+}));
+for(const savedHandle of ['demo','changed'])test(`same canonical ID reuses creator with ${savedHandle} handle`,()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
+ const old=await creator(ctx,{handle:savedHandle,profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
+ assert.equal((await attach(ctx,input(ready))).creator_id,old.id);assert.equal(count(ctx,'crm_creators'),1);
+}));
