@@ -86,7 +86,7 @@
 | screening.next_batch | run_id、version | 用户确认开放接下来的最多 20 个频道 |
 | screening.retry | run_id、candidate_id、version、candidate_version、confirm_unknown | 重试指定项；未知模型结果要求显式确认 |
 | screening.decide | run_id、candidate_id、version、candidate_version、decision、note | 人工暂缓或不采纳 |
-| screening.attach | run_id、candidate_id、version、candidate_version、note | 人工确认后关联 CRM |
+| screening.attach | run_id、candidate_id、version、candidate_version、note，可选 acknowledge_gaps / existing_creator_id | 人工确认后关联 CRM；冲突时返回 needs_selection 和可核对的匹配项 |
 
 读取用 GET，写入用 POST。GET 白名单只新增 status、list、get。用户不能从请求中指定模型地址、工具名称、密钥、负责人或任意数据库表。
 
@@ -894,7 +894,7 @@ Expected: 生成新的建表迁移；不得重建或删除既有 CRM/邮件表�
 | --- | --- |
 | createRun(db,actor,input) | 以 owner_id + request_id 幂等创建；保存输入 manifest、brief_override 或原项目 brief；分块每次最多 50 行，分块前写入 initializing；同 request_id 而载荷不同返回 409；全无效输入返回 422 且不建任务 |
 | readRun(db,id,{offset=0,limit=50}={}) | 读取任务元数据及 rubric（解析 rubric_json）、settings（解析 settings_json）；候选按 position 排序分页，每页最多 50，body_json 解析为 body；不返回密钥或模型原始对话 |
-| claimStep(db,actor,{runId,version,now,kind='advance',candidateId}) | 先验证负责人/管理员及新鲜角色，CAS 锁定当前版本；kind 由服务端固定为 plan/advance/attach；步骤从最新任务/候选推导；租约 180 秒，返回 leaseToken 和本步骤上下文 |
+| claimStep(db,actor,{runId,version,now,kind='advance',candidateId,candidateVersion}) | 先验证负责人/管理员及新鲜角色，CAS 锁定当前版本；kind 由服务端固定为 plan/advance/attach；attach 同时绑定用户预期的候选版本，步骤从最新任务/候选推导；租约 180 秒，返回 leaseToken 和本步骤上下文 |
 | reserveCall(db,actor,{runId,candidateId,leaseToken}) | 在发起每次模型请求前原子检查并预留调用计数；越过批次/候选上限则拒绝 |
 | recordEvent(db,actor,{runId,candidateId,leaseToken,event}) | 持有有效租约时记录每次模型/工具事件；重新验证权限，不增加 run 版本；只取模型名、有限非负 token 计数、工具名、简短摘要和耗时等白名单字段 |
 | finishStep(db,actor,{runId,candidateId,leaseToken,next,event}) | 以相同租约和权限保存候选与事件、增加版本并释放租约；旧租约不能覆盖新结果 |
@@ -1064,7 +1064,7 @@ Run: node --test tests/screening-service.test.mjs tests/screening-http.test.mjs 
 - Modify: lib/screening/store.mjs（租约内的入库检查点）
 - Test: tests/screening-attach.test.mjs
 
-- [ ] **Step 1：先写不覆盖旧记录、不突破联系限制的失败测试。**
+- [x] **Step 1：先写不覆盖旧记录、不突破联系限制的失败测试。**
 
 新增 tests/helpers/screening-ready.mjs。它只在自动化测试中直接写入虚构结果，生产代码不得导入此文件：
 
@@ -1134,8 +1134,8 @@ test('a confirmed existing creator keeps its owner, notes and cooperation status
 });
 ~~~
 
-- [ ] **Step 2：确认 attach 缺失而失败。**
-- [ ] **Step 3：增加 link.save 的严格模式，默认行为保持兼容。**
+- [x] **Step 2：确认 attach 缺失而失败。**
+- [x] **Step 3：增加 link.save 的严格模式，默认行为保持兼容。**
 
 ~~~js
 // 在 link.save 取得 c 之后：
@@ -1146,7 +1146,7 @@ if(requireContactable && c.do_not_contact)
 
 新增关联时的数据库守卫由原条件扩展为：do_not_contact=0 OR (next_followup 为空 AND requireContactable 为 false)。严格标志由 screening.attach 固定为 true。失败守卫与原审计插入继续保持同一原子 batch，补测在读记录与 INSERT 之间设置不再联系的竞态。
 
-- [ ] **Step 4：实现 attach.mjs 的确认事务流程。**
+- [x] **Step 4：实现 attach.mjs 的确认事务流程。**
 
 1. 用数据库最新角色、任务负责人、任务版本、candidate_version、mode、证据有效期和 canAttach 验证人工动作。同一人重放已完成确认可返回原 ID，但仍先检查当前访问权限。
 2. 只从已保存候选读取频道事实；前端只提交 ID、版本和人工备注。
@@ -1156,11 +1156,15 @@ if(requireContactable && c.do_not_contact)
 6. 若已有关联则返回原 link_id；否则调用 crm('link.save',fields)，status 固定待联系、require_contactable=true、next_followup 为空。
 7. 保存 link_id、人工操作人、备注和 attached 状态。并发确认由任务租约和现有唯一索引保护。
 
+资料不足、暂不符合、返工上限或尚未完成审查的候选，需要 acknowledge_gaps=true 才能人工覆盖。多个身份匹配时，返回 needs_selection；existing_creator_id 只能来自本次重新计算的匹配集合，不能指定任意档案。
+
+候选版本除了入口检查，还必须绑定到取得 attach 租约的原子守卫，防止人工修改仅增加候选版本时旧确认仍生效。
+
 内部 CRM 回调的第三个参数只由 attach 注入守卫数据库包装器。包装器在既有 CRM 写 batch 前原子校验当前 attach 租约、角色、任务及项目负责人；校验失败使整批回滚，避免在检查权限与创建档案之间发生转交时仍写入。它不由 HTTP 输入传入。入库检查点在有效租约内保存 creator_id/link_id 并保留租约，完成时再释放。
 
 匹配旧主页只接受可以解析成频道 ID 或 handle 的 YouTube 主页；不要用去掉 v 参数的通用 /watch URL 合并档案，因为旧 normalizeProfile 会清除查询参数。多个冲突结果要求用户显式选择经过身份核对的匹配项。
 
-- [ ] **Step 5：测试重复点击、部分完成后恢复、已有其他负责人、多个重复候选、DNC 竞态、已有洽谈状态、viewer 和 demo 模式；通过后提交。**
+- [x] **Step 5：测试重复点击、部分完成后恢复、已有其他负责人、多个重复候选、DNC 竞态、已有洽谈状态、viewer 和 demo 模式；通过后提交。**
 
 Run: node --test tests/screening-attach.test.mjs tests/crm.test.mjs
 
