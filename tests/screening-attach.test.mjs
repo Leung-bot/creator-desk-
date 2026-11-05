@@ -74,7 +74,7 @@ for(const change of ['project_transfer','deactivation'])test(`fresh ${change} in
 }));
 test('candidate edit after initial read but before claim rejects stale approval',()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);const original=ctx.db.prepare;
- ctx.db.prepare=sql=>{if(sql==='SELECT * FROM crm_creators')ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);return original(sql);};
+ ctx.db.prepare=sql=>{if(sql==='SELECT id,name,owner_id,platform,handle,profile_url,do_not_contact FROM crm_creators')ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);return original(sql);};
  await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'screening_events'),0);
 }));
 test('candidate CAS at final checkpoint rolls back approval and false attached event',()=>withScreeningDb(async ctx=>{
@@ -113,4 +113,9 @@ test('missing checkpointed creator requests manual resolution without new writes
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);ready.candidate.body.attach={creator_id:'deleted',project_id:ctx.project.id};
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(ready.candidate.body),ready.candidate.id);
  await assert.rejects(attach(ctx,input(ready)),e=>e.code==='ATTACH_RECORD_MISSING');assert.equal(count(ctx,'crm_creators'),0);
+}));
+test('ready priority verdict attaches with ordinary human note and no gap acknowledgement',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);ready.candidate.body.assessment.verdict='priority';
+ ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(ready.candidate.body),ready.candidate.id);
+ const result=await attach(ctx,input(ready));assert.ok(result.link_id);
 }));
