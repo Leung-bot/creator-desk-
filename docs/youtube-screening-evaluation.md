@@ -47,7 +47,7 @@ single 使用普通 collect 的同一资料与 facts，然后 analyst → human�
 
 `evaluation_variant` 必须为 single 或 multi。可省略 candidate_ids，默认按来源顺序选择已打开、有初始快照的 canonical 频道，最多 20 个；显式选择也最多 20 个，须属于来源已打开范围。去除重复 canonical 频道并保持来源顺序，不接收外部频道资料或 owner 参数。
 
-复制原始 initialSnapshot（最初至多 10 条视频），即便来源当前已扩展到 20 条；保留原 ID、内容、fetchedAt 和 expiresAt，不延长 TTL，不重新抓取。复制简报与标准，不复制 AI 判断、审查、人工作业或 CRM 写入进度。记录 source_run_id、source_candidate_ids、snapshot_ids、来源标准版本、请求模型及 prompt 版本。初始化可重试同一 request_id；来源版本、选择或变体改变会冲突，失败恢复不会额外创建任务。初始化完成之前不可调用模型。
+复制原始 initialSnapshot（最初至多 10 条视频），即便来源当前已扩展到 20 条；保留原 ID、内容、fetchedAt 和 expiresAt，不延长 TTL，不重新抓取。复制简报与标准，不复制 AI 判断、审查、人工作业或 CRM 写入进度。记录 source_run_id、source_candidate_ids、snapshot_ids、来源标准版本、请求模型及 prompt 版本。初始化可重试同一 request_id；来源版本、选择或变体改变会冲突，失败恢复不会额外创建任务。初始化完成之前不可调用模型。若初始化失败后暂停任务，`screening.resume` 会返回 `COMPARISON_NOT_READY` 并保持暂停；请用相同来源、选择、变体和 request_id 重试 `screening.compare` 完成初始化，再恢复任务。
 
 目标初态 needs_confirmation（并发显式暂停则保持 paused）、rubric_confirmed=false。使用返回的同一 rubric 及最新 version 调用 `screening.confirm_brief`；对象键顺序可不同，标准内容必须与继承值相同。修改标准应另建普通任务，不能冒充受控对比。确认后逐步调用 `screening.advance`。collect 使用缓存初始资料，不发 YouTube 请求，且遵守原到期时间。当前请求模型配置须与来源一致，否则 EVALUATION_MODEL_MISMATCH。
 

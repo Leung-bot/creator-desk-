@@ -157,3 +157,24 @@ test('source or target version changes during ready batch roll back all copied b
  await assert.rejects(invoke(ctx,'compare',input),e=>e.code==='IDEMPOTENCY_CONFLICT');
  assert.equal(ctx.calls.length,0);
 }));
+test('paused comparison with failed candidate initialization rejects resume and recovers exact compare request',()=>withScreeningDb(async ctx=>{
+ const s=await source(ctx),input={source_run_id:s.id,request_id:'first-insert-recovery',evaluation_variant:'single'};
+ const originalBatch=ctx.db.batch;let failFirstInsert=true;
+ ctx.db.batch=async statements=>{if(failFirstInsert){failFirstInsert=false;throw Error('injected first candidate INSERT failure');}return originalBatch(statements);};
+ await assert.rejects(invoke(ctx,'compare',input),e=>e.code==='SCREENING_FAILED');
+ const partial=ctx.sqlite.prepare('SELECT * FROM screening_runs WHERE request_id=?').get(input.request_id);
+ assert.equal(partial.status,'initializing');
+ assert.equal(ctx.sqlite.prepare('SELECT count(*) n FROM screening_candidates WHERE run_id=?').get(partial.id).n,0);
+ let r=await invoke(ctx,'pause',{run_id:partial.id,version:partial.version});
+ await assert.rejects(invoke(ctx,'resume',{run_id:r.id,version:r.version}),e=>e.code==='COMPARISON_NOT_READY');
+ assert.equal(ctx.sqlite.prepare('SELECT status FROM screening_runs WHERE id=?').get(r.id).status,'paused');
+ r=await invoke(ctx,'compare',input);
+ assert.equal(r.id,partial.id);assert.equal(r.status,'paused');assert.equal(r.settings.comparison_ready,true);assert.deepEqual(r.rubric,s.rubric);
+ assert.equal(r.candidates.length,s.input_count);assert.deepEqual(r.candidates[0].body.initialSnapshot,s.snapshot);
+ assert.equal(ctx.sqlite.prepare('SELECT count(*) n FROM screening_runs WHERE request_id=?').get(input.request_id).n,1);
+ r=await invoke(ctx,'resume',{run_id:r.id,version:r.version});assert.equal(r.status,'needs_confirmation');
+ const ordinary=await invoke(ctx,'create',{project_id:ctx.project.id,request_id:'ordinary-resume-regression',input_text:'@synthetic'});
+ const paused=await invoke(ctx,'pause',{run_id:ordinary.id,version:ordinary.version});
+ assert.equal((await invoke(ctx,'resume',{run_id:paused.id,version:paused.version})).status,'needs_plan');
+ assert.equal(ctx.calls.length,0);
+}));
