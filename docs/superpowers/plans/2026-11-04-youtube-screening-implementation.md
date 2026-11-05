@@ -15,11 +15,11 @@
 - 已批准的设计：docs/superpowers/specs/2026-11-04-youtube-screening-design.md。
 - 仓库根目录：/Users/travisleung/Documents/ChatGPT/红人营销系统/creator-desk。
 - 下列文件路径和命令均相对此仓库根目录；不要在上层总工作目录运行迁移或提交。
-- 本文件是开发任务，不是已完成报告。除现有回归基线外，以下任务均未执行。
+- 本文件是开发计划，完成情况以任务勾选和同目录下的进度记录为准。
 - 2026-11-04 已运行：node --test tests/*.test.mjs；82 项通过、0 项失败。它们验证原有 CRM、邮件与适配器行为，不证明新功能或模型质量。
-- 本轮只修改设计和计划文档。业务实施前，按 Sites 技能重新读取站点状态，获取同一站点的源代码凭据并打开当前源仓库，核对远端变化。
+- 已按 Sites 流程核对并打开原站源码，2026-11-05 再次核对远端；当前站点版本 16，访问范围仍为仅所有者。
 - 复用现有 CreatorDesk 站点 appgprj_6ad09556a12c81918101fc6984d91ba6。保持其访问范围；不向预留的新站发布。
-- 当前分支是 main。实施时使用 codex/youtube-screening 分支；本地文档提交不触发发布。若 Sites 源助手要求其绑定分支，完成本地验证后再按源助手同步。
+- 实施分支为 codex/youtube-screening；本地提交不触发发布。若 Sites 源助手要求其绑定分支，完成本地验证后再按源助手同步。
 - 每项任务按“小测试失败 → 最小实现 → 测试通过 → 提交”推进；每个复选框只做列明的一件事。
 
 ## 验收边界和默认值
@@ -954,7 +954,7 @@ Run: node --test tests/screening-store.test.mjs tests/crm.test.mjs
 - Test: tests/screening-service.test.mjs
 - Test: tests/screening-http.test.mjs
 
-- [ ] **Step 1：先测试“鉴权前不调用外部服务”和最小端到端任务。**
+- [x] **Step 1：先测试“鉴权前不调用外部服务”和最小端到端任务。**
 
 ~~~js
 import {test} from 'node:test';
@@ -973,7 +973,7 @@ test('a viewer cannot start or advance and consumes no model calls',async()=>{
 });
 ~~~
 
-- [ ] **Step 2：确认失败后，在现有 operate 增加第五个内部参数 runtime，并通过闭包传递原 CRM 操作。**
+- [x] **Step 2：确认失败后，在现有 operate 增加第五个内部参数 runtime，并通过闭包传递原 CRM 操作。**
 
 ~~~diff
 // lib/crm.mjs 新增 import：
@@ -1002,7 +1002,7 @@ const runtime={
 const readActions=['state','activities','audit','screening.status','screening.list','screening.get'];
 ~~~
 
-- [ ] **Step 3：实现 operateScreening 的读取及创建操作。**
+- [x] **Step 3：实现 operateScreening 的读取及创建操作。**
 
 status 只返回 youtubeConfigured、modelConfigured、modelName、batchSize；list/get 使用当前团队身份，不能接受前端提供的 actor。create 读取原 project.brief，或使用已验证的 brief_override 作为本次快照；快照去除首尾空白后须为 1—5,000 字，空白时返回“请先填写产品和希望获得的内容”，不消耗模型调用。验证项目负责人/管理员权限后，使用请求 request_id 幂等初始化。不写入 crm_projects.brief。
 
@@ -1023,7 +1023,7 @@ export function requireLiveConfig(runtime){
 }
 ~~~
 
-- [ ] **Step 4：逐个实现并测试 plan、confirm_brief、advance。**
+- [x] **Step 4：逐个实现并测试 plan、confirm_brief、advance。**
 
 plan 仅执行 planner 并保存建议 rubric，状态 needs_confirmation；confirm_brief 用 Rubric.parse 验证后保存已确认版本。advance 取得租约后只执行下表一个步骤：
 
@@ -1042,15 +1042,15 @@ collect 第一次保存独立的 body.initialSnapshot（快照 ID、channel、vi
 
 审查返回 request_evidence 时，下一次研究输入必须包含 review_feedback.requests；返回 revise_assessment 时，分析输入包含上次 assessment 和 review_feedback。成功工具结果通过 onEvidence 更新 videos 与 makeEvidence 后，再执行分析；不能只在研究者聊天上下文里补充资料而让分析者仍读旧快照。
 
-- [ ] **Step 5：实现并测试 pause、resume、next_batch、retry、decide。**
+- [x] **Step 5：实现并测试 pause、resume、next_batch、retry、decide。**
 
 pause 只停止新步骤，正在执行的步骤允许以有效租约保存；resume 不重置预算。next_batch 仅在当前开放批次所有候选都已到 human、attached、duplicate 或明确失败终态且没有有效租约时，增加最多 20 个待处理输入；重置新批次调用预算，保留累计计数。暂停未完成批次不能开放新批次。retry 对 unknown_outcome 必须收到 confirm_unknown=true；重试保持候选累计调用数。decide 只接受 hold/reject，保存 body.humanDecision，不写入原达人库。
 
-- [ ] **Step 6：扩充 HTTP 错误映射和保护测试。**
+- [x] **Step 6：扩充 HTTP 错误映射和保护测试。**
 
 route 把 ScreeningError 映射为 message、code、status，其他异常返回通用错误；不回传供应商异常对象。测试跨站 POST、畸形 JSON、过大载荷、读取操作白名单、未配置密钥、API 数据和简介中的 HTML/指令注入。原有 82 项测试必须继续通过。
 
-- [ ] **Step 7：提交任务服务和 HTTP 接入。**
+- [x] **Step 7：提交任务服务和 HTTP 接入。**
 
 Run: node --test tests/screening-service.test.mjs tests/screening-http.test.mjs tests/crm.test.mjs tests/mail.test.mjs
 
