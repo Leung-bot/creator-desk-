@@ -133,3 +133,9 @@ for(const savedHandle of ['demo','changed'])test(`same canonical ID reuses creat
  const old=await creator(ctx,{handle:savedHandle,profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
  assert.equal((await attach(ctx,input(ready))).creator_id,old.id);assert.equal(count(ctx,'crm_creators'),1);
 }));
+test('correct canonical match remains authoritative alongside another stale shared-handle record',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
+ await creator(ctx,{profile_url:`https://youtube.com/channel/UC${'Cd'.repeat(11)}`});
+ const correct=await creator(ctx,{handle:'changed',profile_url:`https://youtube.com/channel/${ready.candidate.body.channel.id}`});
+ assert.equal((await attach(ctx,input(ready))).creator_id,correct.id);assert.equal(count(ctx,'crm_links'),1);assert.equal(count(ctx,'crm_creators'),2);
+}));
