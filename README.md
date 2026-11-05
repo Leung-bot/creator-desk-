@@ -1,133 +1,106 @@
-# vinext-starter
+# CreatorDesk · YouTube 创作者初筛
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+CreatorDesk 是已有的红人 CRM 网站。本次扩展在项目页增加 YouTube 初筛：
+用户提供项目简报和频道链接，由工具整理公开资料、生成有出处的建议，再交给人判断。
+目标是帮助筛选人员安排下一步调查顺序，而不是代替合作决策。
 
-## Prerequisites
+## 当前可看什么
 
-- Node.js `>=22.13.0`
-- Portable: Windows, macOS, or Linux; no Bash required
-- Managed Linux: managed Linux runtime with Bash, `flock`, `curl`, `sha256sum`, and GNU `timeout`
-- Git and `tar` (including Windows `tar.exe`) are required for publishing; portable publication does not require Bash
+截至 2026-11-05，采用 **SAMPLE-FIRST（样例优先）**。
+在项目的「YouTube 初筛」页点击 **「查看合成流程样例」**，可查看 3 个固定合成频道的流程。
+样例使用脚本化角色，不调用 YouTube 或模型，不能入库；无需 API key。
+本地初始化、登录和进入样例的步骤见 [运行指南](docs/youtube-screening-setup.md)。
 
-## Sites Lifecycle
+真实路径已经实现，并用假 YouTube/模型响应做了单元和集成测试。
+当前没有 YouTube key；DeepSeek 尚未配置，**未执行真实 API/模型试点**。
+模型配置名默认 `deepseek-flash`，这不是实测性能或质量结论。
+合成测试不能证明真实筛选准确率、效率、合作效果或收益。
 
-The Sites initializer copies the shared starter and selects managed-linux only when `SITES_MANAGED_LINUX_CONTAINER=1`; otherwise it selects portable. It saves the selection only in ignored `.sites-runtime/execution-profile.json`. Both profiles copy/configure first, then use the plugin's separate `install-dependencies.mjs` step to measure installation independently. Edit source under `app/` and follow the Sites skill for installation, preview, builds, and publishing.
+## 从输入到人工判断
 
-Run `node <plugin-root>/scripts/configure-execution-profile.mjs` only when the profile is unknown for the current checkout and environment. Profile changes do not alter tracked source or require reinstalling otherwise-valid dependencies; restart an existing preview to use the new selection. Do not commit or upload `.sites-runtime/`.
+1. 从现有项目进入「YouTube 初筛」，简报自动带入；粘贴频道链接或 @handle。
+2. 最多接收 1000 行输入。planner 提取筛选标准，用户确认后才开始处理。
+3. 每批打开 20 个候选，先获取频道公开元数据和前 10 条上传视频资料。
+4. researcher 在当前频道的受限工具范围内补资料，视频列表最多扩展到 20 条。
+5. analyst 给出 `priority`、`consider`、`not_fit` 或 `insufficient`，附原文引用和缺口。
+6. reviewer 返回 `ready`、`request_evidence` 或 `revise`；最多返工两轮。
+7. 人工阅读依据、填写说明并确认后，才可连接到已有 CRM。
 
-This starter does not use `wrangler.jsonc`.
+planner 每个任务运行一次；analyst 和 reviewer 使用独立上下文。
+角色之间有实际工具调用与交接记录，由确定性控制器推进，没有使用 LangGraph。
+引用校验能检查原文位置，不能保证模型对原文的理解正确。
 
-Publish archives outside the source checkout or under its ignored `outputs/` directory. Local `.env*`, `.dev.vars*`, TypeScript build state, and tool runtime directories are ignored; keep the hosting manifest, migrations, and authored scripts in source control.
+## 如何读结果
 
-`install:ci` runs `npm ci` once against the shared lockfile, disables parent-workspace discovery, and includes required dev/optional dependencies despite production/omit settings. Sharp defaults to prebuilt binaries unless explicitly configured otherwise. Do not overlap installers.
+优先看「结论、出处、缺什么、下一步」，再看粉丝数。
+例如内容方向合适但受众国家未知，应先核实受众，再决定是否推进。
+单条视频高播放可能是异常值，不能直接代表日常表现。
+`insufficient` 表示资料不足，不能当作不适合；缺失计数 null 也不等于 0。
 
-- **Portable:** Preserve host HOME, npm cache, registry, proxy, temporary paths, retry/concurrency settings, and lifecycle-script policy. Use `--prefer-offline --no-audit --no-fund`.
-- **Managed Linux:** Use the existing project-local HOME/cache/tmp setup and Linux install lock, tarball preflight, and timeout. Restore the image-seeded npm cache only when its lockfile hash matches; retain network fallback. Builds keep their existing timeout. These helpers are not invoked by the portable profile.
+工具不会观看视频，也没有私有受众数据。
+不能据此推断实际口语、受众国家、Shorts 分类、报价、合作意愿或 ROI。
+频道自行声明的国家不等于受众国家。
 
-`scripts/sites-env.mjs` preserves the caller's HOME, npm cache, proxy, XDG, and temporary-directory configuration while defaulting Wrangler and Miniflare state to the checkout. If npm reports an unwritable cache, select a writable path with `npm_config_cache` for that install. The `dev` and `start` scripts also keep Wrangler logs inside the checkout. Generated `.sites-runtime/` and `.wrangler/` directories are disposable and ignored by Git.
+## 执行与成本边界
 
-On portable, `npm run dev` uses `vinext dev` with HMR, starting at port 5173. Vinext records the running server in ignored `.vinext/` state, rejects an ordinary duplicate launch, and recovers stale state after a stopped process; exactly simultaneous starts can race. Pass `--port <port>` or `--hostname <host>` after `npm run dev --` when needed; keep portable previews on loopback.
+流程由当前页面逐步驱动；关闭或离开页面后不再启动新步骤，重新打开需手动继续。
+这不是持久后台队列；接受 1000 行、每批 20 个不表示已真实分析 1000 个频道。
+候选最多预留 12 次模型请求，一批最多 242 次（含 planner 的 2 次预留）。
+重试也占用预算；付费请求结果未知时，必须明确确认才能重试。
+供应商未返回用量时保留未知，不记为零。
+公开证据有效期 7 天，在访问相关页面或候选时惰性处理过期，不承诺后台定时删除。
 
-For browser QA on managed Linux, use `sites-preview start`. The project's dev script runs Vite and accepts the supervisor's `--host 0.0.0.0 --port 4173 --strictPort` arguments. The internal browser uses `http://terminal.local:4173/`; it is not a user-facing URL. The supervisor owns the preview lifecycle. The ignored local profile survives the supervisor's cleared process environment.
+## CRM 写入边界
 
-The portable profile simulates ChatGPT sign-in only for loopback development requests. Visit `/signin-with-chatgpt?return_to=/` to sign in as `local_seedy` (`seedy@sites.test`, display name `Seedy`) and `/signout-with-chatgpt?return_to=/` to sign out. The development cookie preserves that identity across server restarts. Mock auth is disabled in the managed-linux profile and is not included in production builds; hosted authentication remains dispatch-owned.
+只有 live 模式可由人确认入库；demo 永远不能入库，不发送邮件。
+重复匹配依靠精确 canonical 频道或已验证 handle；有歧义时让人选择。
+复用现有记录时保留负责人、备注、状态和 DNC 信息。
+原站角色及邮件功能仍属原站范围，不作为本次新增能力的效果展示。
 
-The Worker uses `vinext/server/fetch-handler`, including Vinext's config-aware image handling. After building, `npm start` runs that Worker locally through Wrangler on `127.0.0.1`, sharing `.wrangler/state` with dev preview and local D1 migrations; it does not deploy the site or simulate sign-in. Use the URL printed by the server. Pass `npm start -- --port <port>` to select a different built-preview port.
+## 本地运行
 
-Local previews use Miniflare's placeholder `Request.cf` metadata without a network lookup. Set `CLOUDFLARE_CF_FETCH_ENABLED=true` to opt into fetching preview metadata; this setting does not change hosted request metadata.
-
-Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=true` to opt in.
-
-## Included Shape
-
-- edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `worker/index.ts` is the production Worker entrypoint and preserves request-scoped connector bindings
-- `scripts/vite/` contains the maintained Vite integrations and the vendored Sites plugin license
-- `scripts/connector-preview/` contains the local connector preview Worker and session helpers
-- the remaining `scripts/` files select execution profiles and run installation, development, and builds; the plugin's helpers orchestrate the Sites lifecycle
-- `dist/` contains generated deployment output; `.vinext/`, `.wrangler/`, and `.sites-runtime/` contain ignored local tool state
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `@cloudflare/workers-types` provides Worker types; `cloudflare-env.d.ts` declares optional `DB`/`BUCKET` bindings—update these declarations if binding names change
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Use it as the durable user key; use email and name for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive `oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty `name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by `oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use the returned `userId` as the stable user key for user-owned records; do not use email as a durable identifier.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send anonymous visitors through Sign in with ChatGPT.
-- In a Server Component, start sign-in with `<a href={chatGPTSignInPath(returnTo)} target="_top">`. The auth helper module is server-only; do not import it into a Client Component.
-- Do not use `fetch`, XHR, a client-side router, or a framework link that can prefetch the sign-in route. SIWC must start as a top-level navigation.
-- Never request the AuthAPI authorization endpoint directly. The dispatch-owned `/signin-with-chatgpt` route must start the SIWC flow.
-- Use `chatGPTSignOutPath(returnTo)` for browser sign-out links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the OAuth cookies, and identity header injection. Do not implement app routes for those reserved paths. Routes that do not import and call the helper remain anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the Sites hosting platform's access policy controls for workspace-wide restrictions, or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Local D1 migrations
-
-For a D1-backed local preview, generate SQL with `npm run db:generate`. Build once through the Sites skill's build entrypoint (or `npm run build` for standalone use) to generate `dist/server/wrangler.json`, rebuilding if bindings change. From the project root, apply each pending migration in order:
+需要 Git、Node.js >=22.13.0；当前验证环境为 Node.js 26.9.0。
 
 ```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_example.sql
+npm run install:ci
+npm run build
 ```
 
-Replace the filename with the pending migration and `DB` with your D1 binding name if different. Use `.wrangler/state`, not `.wrangler/state/v3`; Wrangler adds the versioned directories. Do not replay migrations already applied locally. This updates only the preview database; publishing applies production migrations separately.
+首次运行还须按 [运行指南](docs/youtube-screening-setup.md) 顺序应用三份本地迁移和合成种子。
+之后启动开发服务：
 
-## Diagnostic Commands
+```sh
+npm run dev -- --hostname 127.0.0.1 --port 5173
+```
 
-- `npm run install:ci`: perform the one locked dependency install
-- `npm run dev`: start the Vite/Vinext development server
-- `npm run build`: build the deployable Sites artifact
-- `npm run start`: preview the built Worker locally with D1/R2 support
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+本地模拟登录只用于 portable 模式的 loopback 开发请求，托管认证保持原站机制。
+不要向公开网络暴露此开发预览；生产凭据通过 Sites 原生环境密钥机制配置。
 
-When using the Sites plugin, follow its skill instructions for installation, builds, and publishing. These npm commands remain available for standalone use.
+## 验证与发布
 
-The portable build runs Vinext directly without a host `timeout` command. The managed-linux build uses `scripts/build-verified.sh` and its existing `SITES_BUILD_TIMEOUT` setting.
+2026-11-05：287 项自动化测试通过（Tasks 1–11 的 282 项，加上发布清理脚本 5 项文件系统测试）。
+本地 HTTP 与实际 Miniflare D1 已验证合成样例到 3 个待人工处理候选，
+以及合成本地 live fixture 的连接和重放；不是实际外部 API 验证。
+桌面及 360px 视觉验收尚未完成；浏览器自动化曾超时。
+最终构建、发布和线上验收由交付阶段另行确认，此处不宣称已经上线。
 
-## Learn More
+```sh
+node --test tests/*.test.mjs
+```
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+构建可能生成 `dist/server/.dev.vars`。打包前必须执行：
+
+```sh
+node scripts/prepare-screening-release.mjs
+```
+
+该脚本仅删除 dist 内的 `.env*` / `.dev.vars*` 文件；遇符号链接会失败。
+构建、清理、归档应顺序执行，不得并发改写 dist。不要上传根目录凭据或本地状态。
+
+## 阅读入口
+
+- [本地配置、恢复与发布检查](docs/youtube-screening-setup.md)
+- [评估方法与管理员对照 API](docs/youtube-screening-evaluation.md)
+- [求职项目案例与个人贡献边界](docs/youtube-screening-project-case.md)
+- 核心代码：`lib/screening/`；页面交互：`public/crm-screening.mjs`。
+- 数据库变更：`drizzle/0002_youtube_screening.sql`；测试：`tests/screening-*.test.mjs`。

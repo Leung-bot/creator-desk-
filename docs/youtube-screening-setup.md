@@ -1,0 +1,91 @@
+# YouTube 初筛：本地运行与交付
+
+本指南面向首次接手 CreatorDesk 的开发者。2026-11-05 采用 SAMPLE-FIRST：先运行合成样例，不需要真实凭据。尚未进行真实 YouTube/模型试点，合成结果不能用作质量或效率证明。功能和限制见 [README](../README.md)，评估见 [评估说明](youtube-screening-evaluation.md)。
+
+## 1. 准备环境
+
+需要 Git、Node.js >=22.13.0（当前验证为 26.9.0），以及项目源码。在 creator-desk 根目录运行后续命令。依赖已装好的工作目录可跳过安装；不要并发运行安装器。
+
+```sh
+npm run install:ci
+npm run build
+```
+
+`install:ci` 依照锁文件安装。独立本地运行使用上述 build；由 Sites 管理的交付使用其官方构建 helper。构建会生成 `dist/server/wrangler.json`，本地 D1 命令依赖它。不要改托管清单、数据库绑定或认证来绕过配置问题。
+
+## 2. 仅首次初始化本地数据库
+
+以下全部使用 `--local`，状态保存在忽略提交的 `.wrangler/state`。这不是生产迁移指令。首次空库依次执行；已有本地库只执行尚未应用的迁移，后续启动不要重放建表 SQL。
+
+```sh
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_free_leo.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_rainy_wildside.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_youtube_screening.sql
+```
+
+接着导入仅供本地使用的合成管理员和项目：
+
+```sh
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file scripts/seed-local-preview.sql
+```
+
+种子不是 migration，不能放入生产迁移序列，也不能对远程库执行。它使用 INSERT OR IGNORE，可重复执行，但不会覆盖已有同 ID 记录。仅包含 `local_seedy` 模拟身份对应的管理员和户外蓝牙音箱合成项目；不创建真实创作者或合作记录。持久化路径传 `.wrangler/state`，不要加 `/v3`。
+
+## 3. 启动并查看合成流程
+
+```sh
+npm run dev -- --hostname 127.0.0.1 --port 5173
+```
+
+打开 [本地登录与初筛项目](http://127.0.0.1:5173/signin-with-chatgpt?return_to=%2Fworkspace.html%23screening%2Flocal-screening-preview)。portable 开发配置仅对 loopback 请求提供模拟身份 `local_seedy`（`seedy@sites.test`）；模拟登录不包含在生产构建中。托管环境继续使用原有 ChatGPT 登录与成员权限。
+
+进入项目「YouTube 初筛」，点击 **「查看合成流程样例」**。按页面提示确认标准和推进步骤，查看三个固定合成频道的角色记录、来源、结论及待人工处理状态。样例不发 YouTube/模型请求，不能入库。若打开别的项目，可从现有项目列表进入同名合成项目「YouTube 初筛 · 本地验收」。
+
+后续启动只需 dev 和登录；数据库状态会保留。停止后重新打开任务需手动继续，页面不在时不会持续启动新工作。避免同时启动多个开发服务；端口占用时先检查已有进程。
+
+## 4. 可选的真实配置
+
+当前没有配置可用的真实 YouTube/DeepSeek 凭据，默认演示选择是合成样例。只有准备好真实测试安排后，才在本地根目录忽略提交的 `.dev.vars` 中设置以下服务端变量，填入本人有权使用的值：
+
+```dotenv
+YOUTUBE_API_KEY=
+DEEPSEEK_API_KEY=
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+不要把实际值写进文档、聊天、测试、前端或版本库。修改后重启 dev。`deepseek-flash` 只是默认请求配置名，真实连通性和供应商返回版本需实测记录。缺失配置不会使合成样例变成真实分析。
+
+真实模式从项目简报与频道链接/@handle 开始，先人工确认 planner 标准，再逐批处理。输入最多 1000 行，每批 20 个；初次公开视频资料最多 10 条，researcher 可扩展至 20 条。先按 [评估计划](youtube-screening-evaluation.md) 做 5 个真实连通检查，再开展 20 个频道人工试点；目前均未执行。
+
+生产密钥应通过 Sites 原生运行时环境密钥机制设置，不从本地 `.dev.vars` 或根目录配置打包。保留原站身份、所有者、DB 绑定和访问权限。
+
+## 5. 中断、未知状态和资料恢复
+
+- 离开或关闭页面后停止启动新步骤；重新打开同一任务后手动继续。不要将它当作后台长任务服务。
+- 供应商请求可能已付费但结果未知时，先查看记录，再明确确认重试。重试占预算，不能把缺失用量或费用填成 0。
+- 模型最大预留是每候选 12 次、一批 242 次（含 planner 2 次），并非承诺每个频道消耗固定次数。
+- 证据 TTL 为 7 天，按页面/候选访问惰性处理；不能承诺后台准时删除或保留过期证据用于新分析。
+- 管理员受控对比若报 `COMPARISON_NOT_READY`，需按 [评估说明](youtube-screening-evaluation.md) 用相同参数和 request_id 重试 compare 初始化，再恢复；不能新建不同输入冒充同一对照。
+- 出现「表已存在」应检查哪些迁移已执行，停止重放已执行文件。不要为解决启动问题删除现有数据库。
+- 若未识别本地成员，检查是否已执行本地种子、是否使用 portable loopback dev、是否经上面的登录地址进入。生产环境不应启用模拟登录。
+
+CRM 连接只允许 live 且需人工说明和确认；匹配歧义需人选定。原记录的负责人、备注、状态、DNC 保留。合成样例无法连接 CRM，也不会发邮件。
+
+## 6. 测试与发布顺序
+
+```sh
+node --test tests/screening-release.test.mjs
+node --test tests/*.test.mjs
+```
+
+截至 2026-11-05，287 项自动化测试通过（含清理脚本 5 项文件系统测试）。本地 HTTP+实际 Miniflare D1 的合成流程及本地 live fixture 连接/重放已验证；这不包含真实 API 或模型。桌面与 360px 视觉检查未完成，最终构建、发布与线上验证需另行确认。
+
+发布负责人按以下顺序执行，不得并发写 dist：
+
+1. 使用 Sites 官方 helper 完成构建（独立本地检查可用 `npm run build`）。
+2. 在项目根目录执行 `node scripts/prepare-screening-release.mjs`。
+3. 清理成功后再归档、交给 Sites 原生发布流程；失败即停止打包。
+
+Cloudflare Vite 插件会将本地配置生成到 `dist/server/.dev.vars`，而打包器会复制整个 dist，所以 Git 忽略文件不足以防止打包带入配置。清理器递归删除 dist 内 `.env*`、`.dev.vars*` 普通文件，只打印相对路径；保留 Worker、静态资产和根目录本地配置。它会先检查整棵树，遇任何符号链接或特殊文件直接失败，不跟随到外部目录。dist 不存在或不是实际目录也失败。完成构建后不得再由其他进程改写 dist，清理后若重新构建需重新清理。
+
+不要归档根目录密钥、`.sites-runtime/`、`.wrangler/`、`.vinext/` 或 node_modules。归档放在源码外或忽略的 `outputs/`。本地种子不得进入生产数据库执行流程；生产 schema 迁移由发布机制单独处理。
