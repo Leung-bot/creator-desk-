@@ -130,6 +130,10 @@ export function createScreeningUI({
     clearTimeout(timer);
     timer = null;
   };
+  const retireCreateRequest = () => {
+    idKey = '';
+    requestId = '';
+  };
   const fail = (e, g, r) => {
     if (!current(g, r)) return;
     error = e.code === 'IDENTITY_CONFLICT' ? '频道身份不一致，请人工核对和修正已有达人档案后重试。' : e.message || '操作未完成，请重试。';
@@ -191,6 +195,8 @@ export function createScreeningUI({
     runGeneration++;
     detailGeneration++;
     projectId = '';
+    criteria = null;
+    retireCreateRequest();
     run = null;
     busy = false;
     detail = null;
@@ -201,6 +207,7 @@ export function createScreeningUI({
       r = ++runGeneration;
     detail = null;
     criteria = null;
+    retireCreateRequest();
     checks.clear();
     notes.clear();
     selections.clear();
@@ -344,6 +351,7 @@ export function createScreeningUI({
     const g = generation,
       r = ++runGeneration;
     stop();
+    criteria = null;
     checks.clear();
     notes.clear();
     selections.clear();
@@ -391,6 +399,8 @@ export function createScreeningUI({
         request_id: requestId
       });
       if (!current(g, r)) return;
+      // A returned run completes this create attempt, even if planning later fails.
+      retireCreateRequest();
       run = value;
       busy = false;
       await plan(false);
@@ -656,6 +666,7 @@ export function createScreeningUI({
         run = null;
         detail = null;
         criteria = null;
+        retireCreateRequest();
         checks.clear();
         notes.clear();
         selections.clear();

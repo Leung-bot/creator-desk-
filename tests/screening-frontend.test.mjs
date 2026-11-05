@@ -590,3 +590,78 @@ test('leaving during planner resume prevents second paid plan request',async()=>
 test('candidate pages retain cursor through sequential advance and expose stored event fields',async()=>{const h=harness((a,v)=>base({offset:v?.offset||0,nextOffset:(v?.offset||0)<50?50:null,events:[{id:'event',kind:'model',role:'reviewer',created_at:'2026-01-01',summary:{action:'revise_assessment',model:'safe-model',tool:'recent_uploads',reason:'review reason'}}],status:a==='screening.advance'?'batch_complete':'running'}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('next');await h.click('continue');await new Promise(r=>setTimeout(r,175));assert.equal(h.calls.find(([a])=>a==='screening.advance')[1].offset,50);assert.match(h.root.innerHTML,/safe-model/);assert.match(h.root.innerHTML,/revise_assessment/);assert.match(h.root.innerHTML,/recent_uploads/);h.ui.leave();});
 test('switching runs while advance is pending drops its response and does not continue automatically',async()=>{const pending=defer();const h=harness((a,v)=>a==='screening.advance'?pending.promise:base({id:v?.run_id||'r1',candidates:[{id:'c',stage:'human',body:{channel:{title:v?.run_id||'r1'}}}]}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('continue');await new Promise(r=>setTimeout(r,175));await h.click('select','r2');pending.resolve(base({status:'paused',candidates:[{id:'old',stage:'failed',body:{channel:{title:'OLD RESPONSE'}}}]}));await new Promise(r=>setTimeout(r,175));assert.ok(!h.root.innerHTML.includes('OLD RESPONSE'));assert.match(h.root.innerHTML,/r2/);assert.equal(h.calls.filter(([a])=>a==='screening.advance').length,1);h.ui.leave();});
 test('safe evidence rejects YouTube redirect endpoints and credentials while preserving exact escaped citations',async()=>{const c=humanCandidate();c.body.evidence={docs:[{id:'bad',url:'https://youtube.com/redirect?q=javascript:alert(1)',text:'<script>source</script>'},{id:'cred',url:'https://user:pass@youtube.com/watch?v=abcdefghijk',text:'secret'},{id:'good',url:'https://youtube.com/watch?v=abcdefghijk',text:'quoted <title>'}]};c.body.assessment.evidence=[{source_id:'good',quote:'quoted <title>'}];const detail={innerHTML:''};const h=harness(()=>base({candidates:[c],candidateEvents:[]}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('evidence','c1',{'[data-screening-detail="c1"]':detail});assert.ok(!detail.innerHTML.includes('href="https://youtube.com/redirect'));assert.ok(!detail.innerHTML.includes('href="https://user:pass'));assert.match(detail.innerHTML,/quoted &lt;title&gt;/);assert.match(detail.innerHTML,/href="https:\/\/youtube.com\/watch/);h.ui.leave();});
+
+function editCriteria(h, product) {
+  const form = {
+    dataset: {screeningForm: 'rubric'},
+    elements: {product: {value: product}, content_goal: {value: 'draft goal'}}
+  };
+  h.root.oninput({target: {dataset: {}, closest: () => form}});
+}
+
+test('criteria edits stay with their current run and never replace another project planner output', async () => {
+  let activeProject = 'p1';
+  const rubric = product => ({product, content_goal: 'planned goal'});
+  const h = harness((action, input) => {
+    if (action === 'screening.create') activeProject = input.project_id;
+    return base({project_id: activeProject, status: 'needs_confirmation', settings: {}, rubric: rubric(activeProject + ' planned product')});
+  });
+  await h.ui.open('p1');
+  h.ui.afterRender();
+  await h.click('select', 'r1');
+  editCriteria(h, 'P1 PRIVATE CRITERIA DRAFT');
+  await h.click('list');
+  assert.match(h.root.innerHTML, /P1 PRIVATE CRITERIA DRAFT/);
+  await h.ui.open('p2');
+  h.ui.afterRender();
+  await h.submit({brief_override: 'p2 brief', input_text: '@valid'});
+  assert.match(h.root.innerHTML, /p2 planned product/);
+  assert.ok(!h.root.innerHTML.includes('P1 PRIVATE CRITERIA DRAFT'));
+  h.ui.leave();
+});
+
+test('successful create retires its request ID before another identical explicit new task', async () => {
+  const h = harness(() => base({status: 'needs_confirmation', settings: {}, rubric: {product: 'p', content_goal: 'goal'}}));
+  const values = {brief_override: 'same brief', input_text: '@valid'};
+  await h.ui.open('p1');
+  h.ui.afterRender();
+  await h.submit(values);
+  await h.click('new');
+  await h.submit(values);
+  const ids = h.calls.filter(([a]) => a === 'screening.create').map(([, v]) => v.request_id);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+  h.ui.leave();
+});
+
+test('expired candidate from_aliases creates a fresh request even with identical brief and inputs', async () => {
+  const values = {brief_override: 'same brief', input_text: '@valid'};
+  const h = harness(() => base({brief: values.brief_override, candidates: [humanCandidate({stage: 'expired', body: {inputAliases: [values.input_text]}})]}));
+  await h.ui.open('p1');
+  h.ui.afterRender();
+  await h.submit(values);
+  await h.click('from_aliases', 'c1');
+  await h.submit(values);
+  const ids = h.calls.filter(([a]) => a === 'screening.create').map(([, v]) => v.request_id);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1]);
+  h.ui.leave();
+});
+
+test('late planner result cannot replace criteria for a newly opened project', async () => {
+  const oldPlan = defer();
+  let plans = 0;
+  const h = harness(action => action === 'screening.plan' && ++plans === 1 ? oldPlan.promise : base({status: 'needs_confirmation', settings: {}, rubric: {product: 'P2 FRESH CRITERIA', content_goal: 'goal'}}));
+  await h.ui.open('p1');
+  h.ui.afterRender();
+  const first = h.submit({brief_override: 'first', input_text: '@first'});
+  await tick();
+  await h.ui.open('p2');
+  h.ui.afterRender();
+  await h.submit({brief_override: 'second', input_text: '@second'});
+  oldPlan.resolve(base({status: 'needs_confirmation', settings: {}, rubric: {product: 'OLD LATE CRITERIA', content_goal: 'old'}}));
+  await first;
+  assert.match(h.root.innerHTML, /P2 FRESH CRITERIA/);
+  assert.ok(!h.root.innerHTML.includes('OLD LATE CRITERIA'));
+  h.ui.leave();
+});
