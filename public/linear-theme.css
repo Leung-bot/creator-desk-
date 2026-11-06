@@ -1,25 +1,26 @@
-/* Workspace theme: quiet surfaces, fine dividers and a restrained violet accent. */
+/* Workspace theme: dark surfaces with readable text and visible control edges. */
 :root {
+  color-scheme: dark;
   --color-paper: #101114;
-  --color-paper-2: #18191e;
-  --color-paper-3: #24262e;
-  --color-surface: #15161a;
-  --color-ink: #f0f0f2;
-  --color-ink-2: #c1c2ca;
-  --color-muted: #989aa5;
-  --color-rule: #2a2b33;
-  --color-rule-strong: #474953;
-  --color-field-edge: #41434e;
-  --color-accent: #aaa0ff;
-  --color-accent-hover: #8c80ef;
-  --color-accent-soft: #302c4e;
+  --color-paper-2: #22252f;
+  --color-paper-3: #2f3340;
+  --color-surface: #1b1d24;
+  --color-ink: #f8f9fc;
+  --color-ink-2: #e0e3ec;
+  --color-muted: #b8c0d1;
+  --color-rule: #495163;
+  --color-rule-strong: #7d8ba5;
+  --color-field-edge: #8392ad;
+  --color-accent: #c6bcff;
+  --color-accent-hover: #6c5bcc;
+  --color-accent-soft: #353052;
   --color-accent-ink: #fff;
-  --color-focus: #aaa0ff;
-  --color-error: #f28b82;
+  --color-focus: #c6bcff;
+  --color-error: #ffb0a8;
   --color-error-paper: #362226;
-  --color-warn: #e7bd74;
+  --color-warn: #ffda97;
   --color-warn-paper: #342c20;
-  --color-success: #80cfa7;
+  --color-success: #98e6bb;
   --color-backdrop: #000a;
   --color-shadow: #0008;
   --sidebar-width: 232px;
@@ -27,28 +28,34 @@
   --control-height: 38px;
   --radius-card: 8px;
   --radius-dialog: 12px;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23989aa5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23b8c0d1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 body { background: var(--color-paper); color: var(--color-ink); }
-aside { background: #17181d; padding: 20px 12px; }
+aside { background: #15171d; padding: 20px 12px; }
 .logo { font-size: 15px; letter-spacing: -.02em; }
 .brand-mark { width: 28px; height: 28px; background: #7164d9; }
 .brand-mark svg { width: 19px; height: 19px; }
-.workspace { margin: 16px 0 20px; padding: 12px 8px; border-radius: 6px; border: 0; background: #202127; }
+.workspace { margin: 16px 0 20px; padding: 12px 8px; border-radius: 6px; border: 1px solid var(--color-rule); background: var(--color-paper-2); }
 .navlabel { letter-spacing: .02em; }
 nav button { min-height: 38px; padding: 8px 10px; border-radius: 6px; }
 nav button .icon { width: 17px; height: 17px; }
-nav button.active { background: #292a33; color: #f2f2f6; }
+nav button.active { background: #33384b; color: var(--color-ink); box-shadow: inset 3px 0 var(--color-accent); }
 .sidefoot { padding-inline: 8px; }
 header { background: var(--color-paper); }
 #app { padding-top: 32px; }
 .heading h1 { letter-spacing: -.035em; }
 .panel { background: var(--color-surface); box-shadow: 0 1px 2px #0003; }
-button.primary { background: #7668dc; border-color: #7668dc; color: #fff; }
-@media (hover:hover) { button.primary:not(:disabled):hover { background: #8b7ee9; } nav button.active:not(:disabled):hover { background: #30313b; } }
-input, select, textarea { background-color: #1d1e24; }
+button.primary { background: #6352bd; border-color: var(--color-accent); color: #fff; }
+@media (hover:hover) { button.primary:not(:disabled):hover { background: var(--color-accent-hover); } nav button.active:not(:disabled):hover { background: #3b4155; } }
+input, select, textarea { background-color: #12151c; color: var(--color-ink); border-color: var(--color-field-edge); }
+input::placeholder, textarea::placeholder { color: var(--color-muted); opacity: 1; }
+button:disabled, button.primary:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 1; color: #a6afc2; background: var(--color-paper-2); border-color: var(--color-rule); }
+:focus-visible { outline-width: 3px; }
 table tbody tr:hover { background: #ffffff08; }
-th { background: #1b1c22; }
+th { background: var(--color-paper-2); color: var(--color-ink-2); }
 .badge { border-radius: 5px; }
 dialog { background: var(--color-surface); color: var(--color-ink); }
-@media(max-width:760px){ aside { background: #17181d; } #app { padding-top: 24px; } }
+#toast { background: #303443; color: #fff; border: 1px solid var(--color-rule-strong); font-size: 14px; }
+.screening-page textarea, .screening-page select { background: #12151c; color: var(--color-ink); border-color: var(--color-field-edge); }
+.screening-table table { font-size: 13px; }
+@media(max-width:760px){ aside { background: #15171d; } #app { padding-top: 24px; } }
