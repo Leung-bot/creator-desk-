@@ -12,7 +12,7 @@ async function source(ctx){
  const snapshot={id:'synthetic-snapshot',channel:candidate.body.channel,videos:Array.from({length:10},(_,i)=>candidate.body.videos[i%candidate.body.videos.length]),evidence:candidate.body.evidence,fetchedAt:candidate.body.fetchedAt,expiresAt:candidate.body.expiresAt};
  const body={...candidate.body,initialSnapshot:snapshot,videos:Array(20).fill(candidate.body.videos[0])};
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(body),candidate.id);
- const settings={rubric_confirmed:true,model_name:'synthetic-model',prompt_version:'screening-v1'};
+ const settings={rubric_confirmed:true,model_name:'synthetic-model',prompt_version:'screening-v2'};
  ctx.sqlite.prepare('UPDATE screening_runs SET settings_json=? WHERE id=?').run(JSON.stringify(settings),run.id);
  ctx.calls=[];ctx.runtime={youtubeKey:'dummy-youtube',modelKey:'dummy-model',modelName:'synthetic-model',fetcher:async(url,options)=>{ctx.calls.push({url,body:JSON.parse(options.body)});assert.match(String(url),/api.deepseek.com/);return Response.json({model:'safe-provider-version',choices:[{message:{content:JSON.stringify(assessment)}}]});}};
  return {...run,candidate,snapshot};
@@ -52,7 +52,7 @@ test('comparison rejects invalid selection, source mode, expiry, missing criteri
  for(const update of ["mode='demo'","settings_json='{}'","rubric_json=NULL"]){
   ctx.sqlite.prepare('UPDATE screening_runs SET '+update+' WHERE id=?').run(s.id);
   await assert.rejects(invoke(ctx,'compare',input),e=>e.code==='INVALID_COMPARISON_SOURCE');
-  ctx.sqlite.prepare("UPDATE screening_runs SET mode='live',settings_json=?,rubric_json=? WHERE id=?").run(JSON.stringify({rubric_confirmed:true,model_name:'synthetic-model'}),JSON.stringify(s.rubric),s.id);
+  ctx.sqlite.prepare("UPDATE screening_runs SET mode='live',settings_json=?,rubric_json=? WHERE id=?").run(JSON.stringify({rubric_confirmed:true,model_name:'synthetic-model',prompt_version:'screening-v2'}),JSON.stringify(s.rubric),s.id);
  }
  const body={...s.candidate.body,initialSnapshot:{...s.snapshot,expiresAt:'2000-01-01T00:00:00Z'}};
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(body),s.candidate.id);
@@ -107,7 +107,7 @@ test('1,000 synthetic queue recovers chunk initialization, pages and compares on
   const c=ctx.sqlite.prepare('SELECT * FROM screening_candidates WHERE run_id=? AND position=?').get(r.id,i),channel={...s.snapshot.channel,id:'UC'+String(i).padStart(22,'0')},snapshot={...s.snapshot,id:'snapshot-'+i,channel};
   ctx.sqlite.prepare("UPDATE screening_candidates SET channel_id=?,body_json=?,stage='human' WHERE id=?").run(channel.id,JSON.stringify({...snapshot,initialSnapshot:snapshot}),c.id);
  }
- ctx.sqlite.prepare('UPDATE screening_runs SET rubric_json=?,settings_json=? WHERE id=?').run(JSON.stringify(s.rubric),JSON.stringify({rubric_confirmed:true,model_name:'synthetic-model'}),r.id);
+ ctx.sqlite.prepare('UPDATE screening_runs SET rubric_json=?,settings_json=? WHERE id=?').run(JSON.stringify(s.rubric),JSON.stringify({rubric_confirmed:true,model_name:'synthetic-model',prompt_version:'screening-v2'}),r.id);
  let maxBindings=0;const prepare=ctx.db.prepare;
  ctx.db.prepare=sql=>{const st=prepare(sql),bind=st.bind;st.bind=(...args)=>{maxBindings=Math.max(maxBindings,args.length);assert.ok(args.length<=100);return bind.call(st,...args);};return st;};
  const c=await invoke(ctx,'compare',{source_run_id:r.id,request_id:'twenty-only',evaluation_variant:'multi'});assert.equal(c.total,20);assert.equal(c.settings.snapshot_ids.length,20);assert.ok(!c.settings.snapshot_ids.includes('snapshot-20'));assert.ok(maxBindings<=100);
