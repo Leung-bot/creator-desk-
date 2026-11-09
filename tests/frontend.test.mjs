@@ -102,10 +102,10 @@ function message(id, creatorId = 'c1', extra = {}) {
   return { id, creatorId, kind: 'inbound', subject: 'Subject ' + id, from: [creatorId + '@example.test'], to: ['me@example.test'], cc: [], body: 'Body ' + id, attachments: [], occurredAt: '2026-10-30T00:00:00Z', ...extra };
 }
 
-async function mailHarness(onMessages, { view = 'detail', onSync } = {}) {
+async function mailHarness(onMessages, { view = 'detail', onSync, onDrafts, team } = {}) {
   const d = dom(), requests = [], modals = [], renders = [];
   let selectedId = 'c1';
-  const data = { creators: [{ id: 'c1', name: 'Alex', email: 'alex@example.test' }, { id: 'c2', name: 'Maya', email: 'maya@example.test' }], projects: [], links: [] };
+  const data = team || { creators: [{ id: 'c1', name: 'Alex', email: 'alex@example.test' }, { id: 'c2', name: 'Maya', email: 'maya@example.test' }], projects: [], links: [] };
   const h = {
     esc: value => String(value ?? ''), glyph: () => '',
     action: (label, attrs) => `<button ${attrs}>${label}</button>`,
@@ -123,6 +123,7 @@ async function mailHarness(onMessages, { view = 'detail', onSync } = {}) {
       requests.push({ url, options });
       if (url === '/api/mail/status') return Response.json({ canConnect: true, configured: true, mailbox: { email: 'me@example.test', status: 'connected' }, counts: { pending: 0 } });
       if (url === '/api/mail/sync') return onSync(++syncRequests);
+      if (url === '/api/mail/drafts') return onDrafts();
       assert.ok(url.startsWith('/api/mail/messages?'));
       const params = new URL(url, 'https://example.test').searchParams;
       return onMessages ? onMessages(params) : Response.json({ items: [], nextOffset: null });
@@ -131,8 +132,33 @@ async function mailHarness(onMessages, { view = 'detail', onSync } = {}) {
   vm.runInContext(mailSource + '\nglobalThis.ui = createMailUI(h);', context);
   const ui = context.ui;
   await ui.loadStatus();
-  return { ...d, ui, requests, modals, renders, panel: (id = selectedId) => ui.creatorPanel(data.creators.find(c => c.id === id)), select(id) { selectedId = id; } };
+  return { ...d, ui, requests, modals, renders, state:data, panel: (id = selectedId) => ui.creatorPanel(data.creators.find(c => c.id === id)), select(id) { selectedId = id; } };
 }
+
+test('editing a removed-project draft preserves its original scope and blocks implicit generic mail',async()=>{
+  const team={creators:[{id:'c1',name:'Alex',email:'alex@example.test'}],projects:[{id:'pa',name:'Campaign A'}],links:[],archivedLinks:[{creator_id:'c1',project_id:'pa',archived_at:'2026-11-09'}]};
+  const draft={id:'draft-a',creatorId:'c1',projectId:'pa',subject:'A subject',body:'A original body',status:'draft',version:1};
+  const h=await mailHarness(null,{view:'mail',team,onDrafts:()=>Response.json({items:[draft]})});
+  await h.click({mail:'filter',kind:'drafts'});await h.click({mail:'draft-open',id:draft.id});
+  const html=h.modals.at(-1)[2];assert.match(html,/Campaign A/);assert.match(html,/A original body/);assert.match(html,/已移出|关联.*失效/);
+  assert.doesNotMatch(html,/data-mail-form/);assert.doesNotMatch(html,/name="projectId".*通用往来/);assert.doesNotMatch(html,/data-mail="send"/);
+  h.state.links.push({creator_id:'c1',project_id:'pa'});await h.click({mail:'draft-open',id:draft.id});assert.match(h.modals.at(-1)[2],/value="pa" selected/);assert.match(h.modals.at(-1)[2],/A original body/);
+});
+
+test('an already opened draft cannot proceed to send after its project association is removed',async()=>{
+  const team={creators:[{id:'c1',name:'Alex',email:'alex@example.test'}],projects:[{id:'pa',name:'Campaign A'}],links:[{creator_id:'c1',project_id:'pa'}]};
+  const draft={id:'a',creatorId:'c1',projectId:'pa',subject:'A',body:'A body',status:'draft',version:1};
+  const h=await mailHarness(null,{view:'mail',team,onDrafts:()=>Response.json({items:[draft]})});await h.click({mail:'filter',kind:'drafts'});await h.click({mail:'draft-open',id:'a'});
+  h.state.links=[];const before=h.requests.length;await h.click({mail:'send',id:'a'});assert.equal(h.requests.length,before);assert.match(h.modals.at(-1)[2],/关联已失效|已移出/);
+});
+
+test('active project drafts keep their selection and ordinary generic drafts remain editable',async()=>{
+  const team={creators:[{id:'c1',name:'Alex',email:'alex@example.test'}],projects:[{id:'pa',name:'Campaign A'}],links:[{creator_id:'c1',project_id:'pa'}]};
+  const ds=[{id:'a',creatorId:'c1',projectId:'pa',subject:'A',body:'A',status:'draft',version:1},{id:'generic',creatorId:'c1',projectId:null,subject:'General',body:'General',status:'draft',version:1}];
+  const h=await mailHarness(null,{view:'mail',team,onDrafts:()=>Response.json({items:ds})});await h.click({mail:'filter',kind:'drafts'});
+  await h.click({mail:'draft-open',id:'a'});assert.match(h.modals.at(-1)[2],/value="pa" selected/);
+  await h.click({mail:'draft-open',id:'generic'});assert.match(h.modals.at(-1)[2],/data-mail-form/);
+});
 
 test('project and cooperation status must match the same creator link', () => {
   const h = crmHarness();

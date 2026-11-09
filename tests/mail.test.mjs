@@ -36,6 +36,22 @@ function pauseRefresh() {
   return { started, release };
 }
 const save = input => call(alice, 'draft-save', { creatorId, subject: 'A real human-written subject', body: 'Human-written outreach.', ...input });
+test('a removed-project draft cannot be implicitly reclassified as generic or another project',async()=>{
+  await connect();const a=await operate(db,alice,'project.save',{name:'Project A'}),b=await operate(db,alice,'project.save',{name:'Project B'});
+  const link=await operate(db,alice,'link.save',{creator_id:creatorId,project_id:a.id});await operate(db,alice,'link.save',{creator_id:creatorId,project_id:b.id});
+  const draft=await save({projectId:a.id});await operate(db,alice,'link.archive',{id:link.id,project_id:a.id,version:1});
+  const before=sqlite.prepare('SELECT * FROM crm_mail_drafts WHERE id=?').get(draft.id);
+  for(const projectId of ['',b.id])await reject(()=>save({id:draft.id,version:draft.version,projectId}),409);
+  assert.deepEqual(sqlite.prepare('SELECT * FROM crm_mail_drafts WHERE id=?').get(draft.id),before);
+  await operate(db,alice,'link.restore',{id:link.id,project_id:a.id,version:2});
+  const restored=await save({id:draft.id,version:draft.version,projectId:a.id});assert.equal(restored.projectId,a.id);assert.equal(restored.version,draft.version+1);
+});
+test('project removal between validation and draft write cannot erase the original scope',async()=>{
+  await connect();const p=await operate(db,alice,'project.save',{name:'Project A'}),link=await operate(db,alice,'link.save',{creator_id:creatorId,project_id:p.id});
+  const draft=await save({projectId:p.id}),before=sqlite.prepare('SELECT * FROM crm_mail_drafts WHERE id=?').get(draft.id),prepare=db.prepare.bind(db);let once=true;
+  db.prepare=sql=>{const statement=prepare(sql);if(sql.startsWith('UPDATE crm_mail_drafts SET creator_id=')){const run=statement.run.bind(statement);statement.run=async()=>{if(once){once=false;sqlite.prepare('UPDATE crm_links SET archived_at=?,version=version+1 WHERE id=?').run(new Date().toISOString(),link.id);}return run();};}return statement;};
+  await reject(()=>save({id:draft.id,version:draft.version,projectId:''}),409);assert.equal(once,false);assert.deepEqual(sqlite.prepare('SELECT * FROM crm_mail_drafts WHERE id=?').get(draft.id),before);
+});
 test('removing a creator from a project blocks its stale draft without blocking another project',async()=>{
   await connect();const a=await operate(db,alice,'project.save',{name:'Project A'}),b=await operate(db,alice,'project.save',{name:'Project B'});
   const link=await operate(db,alice,'link.save',{creator_id:creatorId,project_id:a.id});await operate(db,alice,'link.save',{creator_id:creatorId,project_id:b.id});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { projectRows,projectMetrics,renderProjectWorkspace,parseProjectRoute,projectTabs } from '../public/crm-projects.mjs';
+import { projectRows,projectMetrics,renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs } from '../public/crm-projects.mjs';
 function state(){return {me:{id:'me',name:'Me',role:'admin'},members:[{id:'me',name:'Me',role:'admin',active:1},{id:'other',name:'Other',role:'member',active:1}],
   projects:[{id:'pa',name:'Campaign A',brief:'Brief A',owner_id:'me',status:'进行中'},{id:'pb',name:'Campaign B',brief:'Private B brief',owner_id:'other'}],
   creators:[{id:'c',name:'Shared creator',platform:'YouTube',handle:'shared',country:'US',owner_id:'other',email:'public@example.test',note:'Shared note'}, {id:'dnc',name:'Do not contact',platform:'YouTube',handle:'blocked',owner_id:'me',do_not_contact:1}],
@@ -16,21 +16,41 @@ function harness(fetchActivity=async pid=>({items:[{id:pid+'-event',creator_id:'
   const location={value:'#overview',get hash(){return this.value;},set hash(v){this.value=v.startsWith('#')?v:'#'+v;}};
   const context=vm.createContext({document,location,window:{addEventListener:(n,fn)=>windows.set(n,fn),matchMedia:()=>({matches:false}),scrollTo(){}},
     setTimeout:()=>1,clearTimeout(){},Date,Intl,URL,Response,
-    renderProjectWorkspace,parseProjectRoute,projectTabs,
+    renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
     createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
     createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
-    fetch:async(url,options)=>{requests.push({url,options});const q=new URL(url,'http://local.test').searchParams;if(q.get('action')==='project.activities')return Response.json(await fetchActivity(q.get('project_id'),q.get('offset')));return Response.json(data);}
+    fetch:async(url,options)=>{requests.push({url,options});const q=new URL(url,'http://local.test').searchParams;if(q.get('action')==='activities')return Response.json({items:[],nextOffset:null});if(q.get('action')==='project.activities')return Response.json(await fetchActivity(q.get('project_id'),q.get('offset')));return Response.json(data);}
   });
   const source=readFileSync(new URL('../public/crm.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'').replace(/\nstart\(\);\s*$/,'');
   vm.runInContext(source+`\n globalThis.frontend={start,go,render,showProjectTab,loadProjectActivities,projectAddForm,archiveLinkForm,recordForm,setData:value=>{data=value;},get:()=>({view,selectedId,projectTab,projectActivity})};`,context);
   context.frontend.setData(data);
   const click=async dataset=>handlers.get('click')({target:{dataset,id:'',closest(){return this;},hasAttribute(){return false;}}});
-  return {api:context.frontend,data,node,requests,location,click,hashchange:()=>windows.get('hashchange')()};
+  return {api:context.frontend,data,node,requests,location,click,input:target=>handlers.get('input')({target}),change:target=>handlers.get('change')({target}),hashchange:()=>windows.get('hashchange')()};
 }
+test('project detail back restores the original project filters and page',async()=>{
+  const h=harness();h.data.links=Array.from({length:30},(_,i)=>({...h.data.links[0],id:'la-'+String(i).padStart(2,'0')}));
+  await h.click({openProject:'pa'});await h.click({projectTab:'creators'});
+  h.input({id:'projectSearch',value:'Shared',selectionStart:6});h.change({id:'projectStatus',value:'待联系'});h.change({id:'projectOwner',value:'other'});await h.click({projectPage:'2'});
+  await h.click({detail:'c'});assert.match(h.node('#app').innerHTML,/data-return-project="pa"/);assert.match(h.location.hash,/project=pa/);
+  await h.click({returnProject:'pa'});const html=h.node('#app').innerHTML;
+  assert.equal(h.api.get().view,'project');assert.equal(h.api.get().selectedId,'pa');assert.equal(h.api.get().projectTab,'creators');
+  assert.match(html,/value="Shared"/);assert.match(html,/other" selected/);assert.match(html,/2 \/ 2/);
+});
+test('browser back restores project filters and a direct shared detail keeps its source project',async()=>{
+  const h=harness();await h.click({openProject:'pa'});await h.click({projectTab:'creators'});h.input({id:'projectSearch',value:'Shared',selectionStart:6});await h.click({detail:'c'});
+  h.location.hash='#project/pa/creators';h.hashchange();assert.match(h.node('#app').innerHTML,/value="Shared"/);
+  const fresh=harness();fresh.location.hash='#creator/c?project=pa';await fresh.api.start();assert.match(fresh.node('#app').innerHTML,/data-return-project="pa"/);
+});
+test('opening another project or a global detail does not reuse an unrelated source project',async()=>{
+  const h=harness();await h.click({openProject:'pa'});await h.click({detail:'c'});await h.click({openProject:'pb'});await h.click({detail:'c'});
+  assert.match(h.node('#app').innerHTML,/data-return-project="pb"/);assert.doesNotMatch(h.node('#app').innerHTML,/data-return-project="pa"/);
+  h.api.go('creators');await h.click({detail:'c'});assert.doesNotMatch(h.node('#app').innerHTML,/data-return-project=/);
+});
 test('project route supports direct tabs and safely rejects malformed or foreign routes',()=>{
   assert.deepEqual(parseProjectRoute('project/abc/creators'),{id:'abc',tab:'creators'});
   assert.deepEqual(parseProjectRoute('project/abc'),{id:'abc',tab:'overview'});
   for(const h of ['project/%XX','project/a/missing','creator/a','project/a/creators/other'])assert.equal(parseProjectRoute(h),null);
+  assert.deepEqual(parseCreatorRoute('creator/c?project=pa'),{id:'c',projectId:'pa'});assert.deepEqual(parseCreatorRoute('creator/c'),{id:'c',projectId:''});assert.equal(parseCreatorRoute('creator/%XX'),null);
 });
 test('project table displays only the selected project cooperation, including its actual owner and quote',async()=>{
   const h=harness();await h.click({openProject:'pa'});await h.click({projectTab:'creators'});

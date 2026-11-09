@@ -5,6 +5,11 @@ export function parseProjectRoute(hash) {
   if (!match) return null;
   try { return {id:decodeURIComponent(match[1]),tab:match[2] || 'overview'}; } catch { return null; }
 }
+export function parseCreatorRoute(hash) {
+  const match=/^creator\/([^/?]+)(?:\?([^#]*))?$/.exec(hash);
+  if(!match)return null;
+  try{return {id:decodeURIComponent(match[1]),projectId:new URLSearchParams(match[2]||'').get('project')||''};}catch{return null;}
+}
 export function projectRows(data, projectId, {query='',status='',owner='',removed=false}={}) {
   const creators = new Map(data.creators.map(c => [c.id,c]));
   const q = query.trim().toLowerCase();

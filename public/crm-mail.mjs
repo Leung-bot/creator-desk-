@@ -88,16 +88,26 @@ export function createMailUI(h) {
   }
   function compose(cId = '', draft = null, reply = null) {
     if (!connected()) { toast('请先连接或重新授权 Gmail。'); h.go('mail'); return; }
+    if (draftScopeUnavailable(draft)) return blockedDraft(draft);
     const creators = h.getData().creators.filter(c => c.email && !c.do_not_contact && editable(c));
     if (!creators.length) { toast('请先为你负责的达人填写联系邮箱。'); h.go('creators'); return; }
     cId = draft?.creatorId || reply?.creatorId || cId || creators[0].id;
     const c = creators.find(c => c.id === cId); if (!c) return toast('这位达人当前不能联系，请检查负责人和联系限制。');
-    const links = h.getData().links.filter(l => l.creator_id === cId && h.canEdit(l));
+    const links = h.getData().links.filter(l => l.creator_id === cId && !l.archived_at && (h.canEdit(l) || h.canEdit(c)));
     const subject = draft?.subject || (reply ? /^re:/i.test(reply.subject) ? reply.subject : 'Re: ' + reply.subject : '');
     openModal(reply || draft?.replyId ? '回复达人' : '写邮件', '由你撰写，预览确认后才会发送。', `<form data-mail-form data-id="${draft?.id || ''}" data-version="${draft?.version || ''}" data-reply="${draft?.replyId || reply?.id || ''}"><div class="form-grid"><label class="formfield">达人<select name="creatorId" id="mailCreator" ${reply || draft?.replyId ? 'disabled' : ''}>${creators.map(c => `<option value="${c.id}" ${c.id === cId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${reply || draft?.replyId ? `<input type="hidden" name="creatorId" value="${cId}">` : ''}</label><label class="formfield">关联项目<select name="projectId"><option value="">通用往来</option>${links.map(l => `<option value="${l.project_id}" ${l.project_id === draft?.projectId ? 'selected' : ''}>${esc(project(l.project_id)?.name)}</option>`).join('')}</select></label></div><dl class="mail-envelope"><div><dt>发件人</dt><dd>${esc(box().email)}</dd></div><div><dt>收件人</dt><dd>${esc(c.email)}</dd></div></dl><label class="formfield">邮件主题<input name="subject" required maxlength="200" value="${esc(subject)}" placeholder="填写你要发送的主题"></label><label class="formfield">正文<textarea name="body" required maxlength="20000" rows="11" placeholder="在这里撰写开发信或回复…">${esc(draft?.body || '')}</textarea></label><div id="formError" class="form-error" role="alert"></div><div class="formactions"><button type="submit" name="intent" value="save">保存系统草稿</button><button type="submit" class="primary" name="intent" value="preview">预览并发送</button></div><p class="note">系统草稿仅你可见。需要添加附件或复杂排版时，可<a class="record-link" target="_blank" rel="noopener noreferrer" href="${esc(gmailLink())}">在 Gmail 中撰写</a>，发送后再同步。</p></form>`);
   }
+  function draftScopeUnavailable(draft) {
+    if (!draft?.projectId) return false;
+    const c=creator(draft.creatorId);
+    return !h.getData().links.some(l=>l.creator_id===draft.creatorId && l.project_id===draft.projectId && !l.archived_at && (h.canEdit(l)||h.canEdit(c)));
+  }
+  function blockedDraft(draft) {
+    openModal('草稿项目关联已失效','原项目和草稿内容保留，不会自动改成通用往来。',`<div class="notice error">这位达人已移出原项目，或合作权限已变化。请先在原项目核对并恢复关联，再继续编辑或发送。</div><dl class="mail-envelope"><div><dt>原项目</dt><dd>${esc(project(draft.projectId)?.name || '原项目已不可用')}</dd></div><div><dt>主题</dt><dd>${esc(draft.subject)}</dd></div></dl><div class="mail-body">${esc(draft.body)}</div><div class="formactions"><button type="button" data-close>关闭</button>${project(draft.projectId)?action('查看原项目',`data-mail="draft-project" data-project="${esc(draft.projectId)}"`):''}</div>`);
+  }
   function preview(draft) {
     draftCache.set(draft.id, draft);
+    if (draftScopeUnavailable(draft)) return blockedDraft(draft);
     openModal('确认发送', '核对收件人与正文，点击确认后会发送真实邮件。', `<dl class="mail-envelope"><div><dt>发件人</dt><dd>${esc(draft.from)}</dd></div><div><dt>收件人</dt><dd>${esc(draft.to)}</dd></div><div><dt>关联项目</dt><dd>${esc(project(draft.projectId)?.name || '通用往来')}</dd></div><div><dt>主题</dt><dd>${esc(draft.subject)}</dd></div></dl><div class="mail-body">${esc(draft.body)}</div><div id="formError" class="form-error" role="alert"></div>${!box()?.canSend ? '<div class="notice">邮箱当前只有读取权限。草稿已保存，开通人工发送后才能从系统发出。</div>' : ''}<div class="formactions">${action('返回编辑', `data-mail="draft-open" data-id="${draft.id}"`)}${box()?.canSend ? action('确认发送', `data-mail="send" data-id="${draft.id}"`, true) : connectButton(true)}</div>`);
   }
   function openMessage(m) {
@@ -133,11 +143,12 @@ export function createMailUI(h) {
       if (command === 'creator-reload') await loadCreator(id);
       if (command === 'sync') await sync(true);
       if (command === 'compose') compose(button.dataset.creator);
+      if (command === 'draft-project') { document.querySelector('#modal').close(); h.go('project',button.dataset.project); }
       if (command === 'open') openMessage(messageCache.get(id));
       if (command === 'reply') { const message = messageCache.get(id); compose(message.creatorId, null, message); }
       if (command === 'handled') { const m = messageCache.get(id); await api('handled', { id, handled: !m.handledAt }); m.handledAt = m.handledAt ? null : new Date().toISOString(); document.querySelector('#modal').close(); await loadStatus(); await loadMessages(); if (h.getView() === 'detail') await loadCreator(m.creatorId); toast(m.handledAt ? '已标记处理，不会改变 Gmail 的已读状态' : '已标记为待处理'); }
       if (command === 'draft-open') { const draft = draftCache.get(id); if (!draft) return; if (['draft', 'failed'].includes(draft.status)) compose(draft.creatorId, draft); else openModal('邮件状态', draft.status === 'sent' ? '这封邮件已发送，不会重复发送。' : '发送结果需要核对，请先查看 Gmail 已发送。', `<h3>${esc(draft.subject)}</h3><p class="plain-note">${esc(draft.body)}</p><div class="formactions"><a class="record-link" target="_blank" rel="noopener noreferrer" href="${esc(gmailLink())}">打开 Gmail ${glyph('external')}</a><button type="button" data-close>关闭</button></div>`); }
-      if (command === 'send') { const draft = draftCache.get(id); h.setBusy(true); button.disabled = true; button.textContent = '正在发送…'; try { await api('draft-send', { id, version: draft.version, confirmed: true }); document.querySelector('#modal').close(); loaded = false; await loadStatus(); await h.refresh(false); if (h.getView() === 'mail') await loadMessages(); if (h.getView() === 'detail') await loadCreator(draft.creatorId); toast('邮件已发送，并保存往来记录'); } catch (e) { showError(e); button.disabled = true; button.textContent = e.code === 'send_unknown' ? '请到 Gmail 核对' : '请关闭后重新打开草稿'; } finally { h.setBusy(false); repaint(); } }
+      if (command === 'send') { const draft = draftCache.get(id); if (draftScopeUnavailable(draft)) return blockedDraft(draft); h.setBusy(true); button.disabled = true; button.textContent = '正在发送…'; try { await api('draft-send', { id, version: draft.version, confirmed: true }); document.querySelector('#modal').close(); loaded = false; await loadStatus(); await h.refresh(false); if (h.getView() === 'mail') await loadMessages(); if (h.getView() === 'detail') await loadCreator(draft.creatorId); toast('邮件已发送，并保存往来记录'); } catch (e) { showError(e); button.disabled = true; button.textContent = e.code === 'send_unknown' ? '请到 Gmail 核对' : '请关闭后重新打开草稿'; } finally { h.setBusy(false); repaint(); } }
       if (command === 'draft-delete') openModal('删除系统草稿', '只删除尚未发送的系统草稿。', `<p class="plain-note">${esc(draftCache.get(id)?.subject || '')}</p><div id="formError" class="form-error" role="alert"></div><div class="formactions"><button type="button" data-close>取消</button><button type="button" class="danger-button" data-mail="draft-delete-confirm" data-id="${id}">确认删除</button></div>`);
       if (command === 'draft-delete-confirm') { await api('draft-delete', { id }); draftCache.delete(id); document.querySelector('#modal').close(); await loadMessages(); toast('系统草稿已删除'); }
       if (command === 'disconnect') openModal('断开 Gmail', '撤销 Google 授权，并清除本系统中的邮箱连接、同步邮件和系统草稿。', `<p class="plain-note">达人档案、项目和同事手工记录的沟通摘要会保留。Gmail 内的原始邮件不会被删除。</p><div id="formError" class="form-error" role="alert"></div><div class="formactions"><button type="button" data-close>取消</button><button type="button" class="danger-button" data-mail="disconnect-confirm">确认断开并清除</button></div>`);
@@ -148,7 +159,7 @@ export function createMailUI(h) {
   document.addEventListener('submit', async event => {
     const form = event.target; if (!form.hasAttribute('data-mail-form')) return; event.preventDefault(); if (h.isBusy()) return;
     h.setBusy(true); const buttons = [...form.querySelectorAll('[type="submit"]')]; buttons.forEach(b => b.disabled = true);
-    try { const input = Object.fromEntries(new FormData(form)); if (form.dataset.id) Object.assign(input, { id: form.dataset.id, version: Number(form.dataset.version) }); if (form.dataset.reply) input.replyId = form.dataset.reply; const draft = await api('draft-save', input); draftCache.set(draft.id, draft); loaded = false; if (event.submitter?.value === 'preview') preview(draft); else { document.querySelector('#modal').close(); toast('系统草稿已保存，仅你可见'); if (h.getView() === 'mail') await loadMessages(); } }
+    try { const saved = draftCache.get(form.dataset.id); if (draftScopeUnavailable(saved)) return blockedDraft(saved); const input = Object.fromEntries(new FormData(form)); if (form.dataset.id) Object.assign(input, { id: form.dataset.id, version: Number(form.dataset.version) }); if (form.dataset.reply) input.replyId = form.dataset.reply; const draft = await api('draft-save', input); draftCache.set(draft.id, draft); loaded = false; if (event.submitter?.value === 'preview') preview(draft); else { document.querySelector('#modal').close(); toast('系统草稿已保存，仅你可见'); if (h.getView() === 'mail') await loadMessages(); } }
     catch (e) { showError(e); buttons.forEach(b => b.disabled = false); }
     finally { h.setBusy(false); }
   });
