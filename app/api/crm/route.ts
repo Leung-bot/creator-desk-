@@ -14,7 +14,7 @@ async function handle(request:Request){
     const actor=await authenticate(db,await getChatGPTUser(),initialAdminEmail);
     if(request.method==='GET'){
       const url=new URL(request.url),action=url.searchParams.get('action')||'state';
-      if(!['state','activities','audit','screening.status','screening.list','screening.get'].includes(action))return json({message:'接口不存在。'},404);
+      if(!['state','activities','project.activities','audit','screening.status','screening.list','screening.get'].includes(action))return json({message:'接口不存在。'},404);
       url.searchParams.delete('action');
       return json(await operate(db,actor,action,Object.fromEntries(url.searchParams),runtime));
     }

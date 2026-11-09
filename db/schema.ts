@@ -20,7 +20,7 @@ export const creators = sqliteTable('crm_creators', {
 export const links = sqliteTable('crm_links', {
   id:text('id').primaryKey(),creatorId:text('creator_id').notNull().references(()=>creators.id),projectId:text('project_id').notNull().references(()=>projects.id),
   ownerId:text('owner_id').notNull().references(()=>members.id),status:text('status').notNull().default('待联系'),quote:text('quote').notNull().default(''),currency:text('currency').notNull().default('USD'),
-  nextFollowup:text('next_followup').notNull().default(''),note:text('note').notNull().default(''),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),version:integer('version').notNull().default(1)
+  nextFollowup:text('next_followup').notNull().default(''),note:text('note').notNull().default(''),archivedAt:text('archived_at'),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),version:integer('version').notNull().default(1)
 },t=>[uniqueIndex('crm_creator_project').on(t.creatorId,t.projectId),index('crm_followup').on(t.nextFollowup)]);
 export const activities = sqliteTable('crm_activities', {
   id:text('id').primaryKey(),creatorId:text('creator_id').notNull().references(()=>creators.id),projectId:text('project_id').references(()=>projects.id),

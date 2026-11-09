@@ -36,6 +36,22 @@ function pauseRefresh() {
   return { started, release };
 }
 const save = input => call(alice, 'draft-save', { creatorId, subject: 'A real human-written subject', body: 'Human-written outreach.', ...input });
+test('removing a creator from a project blocks its stale draft without blocking another project',async()=>{
+  await connect();const a=await operate(db,alice,'project.save',{name:'Project A'}),b=await operate(db,alice,'project.save',{name:'Project B'});
+  const link=await operate(db,alice,'link.save',{creator_id:creatorId,project_id:a.id});await operate(db,alice,'link.save',{creator_id:creatorId,project_id:b.id});
+  const draft=await save({projectId:a.id});await operate(db,alice,'link.archive',{id:link.id,project_id:a.id,version:1});
+  let sends=0;fake.send=async()=>{sends++;return {id:'b-sent'};};
+  await reject(()=>call(alice,'draft-send',{id:draft.id,version:draft.version,confirmed:true}),400);
+  await reject(()=>save({projectId:a.id}),400);assert.equal(sends,0);
+  const other=await save({projectId:b.id});assert.equal((await call(alice,'draft-send',{id:other.id,version:other.version,confirmed:true})).sent,true);assert.equal(sends,1);
+});
+test('project removal during token refresh blocks dispatch even when sender still owns the shared profile',async()=>{
+  await connect();const p=await operate(db,alice,'project.save',{name:'Project'}),link=await operate(db,alice,'link.save',{creator_id:creatorId,project_id:p.id});
+  const draft=await save({projectId:p.id});await expireToken();let sends=0;fake.send=async()=>{sends++;return {id:'must-not-send'};};
+  const refresh=pauseRefresh(),sending=call(alice,'draft-send',{id:draft.id,version:draft.version,confirmed:true});await refresh.started;
+  await operate(db,alice,'link.archive',{id:link.id,project_id:p.id,version:1});refresh.release();await reject(()=>sending,409);
+  assert.equal(sends,0);assert.equal(sqlite.prepare('SELECT status FROM crm_mail_drafts WHERE id=?').get(draft.id).status,'draft');
+});
 beforeEach(async () => {
   sqlite = new DatabaseSync(':memory:'); sqlite.exec('PRAGMA foreign_keys=ON');
   for (const file of readdirSync('drizzle').filter(f => f.endsWith('.sql')).sort()) sqlite.exec(readFileSync('drizzle/' + file, 'utf8').replaceAll('--> statement-breakpoint', ''));

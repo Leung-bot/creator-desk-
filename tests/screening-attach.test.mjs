@@ -9,6 +9,20 @@ const input=({run,candidate},extra={})=>({run_id:run.id,version:run.version,cand
 const attach=(ctx,v,a=ctx.actor)=>operate(ctx.db,a,'screening.attach',v,{fetcher(){throw Error('No network');}});
 const creator=(ctx,extra={},a=ctx.admin)=>operate(ctx.db,a,'creator.save',{name:'Existing',platform:'YouTube',handle:'demo',note:'Keep existing note',...extra});
 const count=(ctx,table)=>ctx.sqlite.prepare(`SELECT count(*) n FROM ${table}`).get().n;
+test('AI attachment cannot silently restore a creator removed from the project',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),c=await creator(ctx);
+ const link=await operate(ctx.db,ctx.admin,'link.save',{creator_id:c.id,project_id:ctx.project.id,quote:'950',note:'Preserve history'});
+ await operate(ctx.db,ctx.actor,'link.archive',{id:link.id,project_id:ctx.project.id,version:1});
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='PROJECT_LINK_ARCHIVED');
+ const state=await operate(ctx.db,ctx.actor,'state');assert.equal(state.links.length,0);assert.equal(state.archivedLinks[0].quote,'950');
+}));
+test('replaying an old successful attachment after removal reports the missing active relation',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),v=input(ready),result=await attach(ctx,v);
+ const link=ctx.sqlite.prepare('SELECT * FROM crm_links WHERE id=?').get(result.link_id);
+ await operate(ctx.db,ctx.actor,'link.archive',{id:link.id,project_id:ctx.project.id,version:link.version});
+ await assert.rejects(attach(ctx,v),e=>e.code==='ATTACH_RECORD_MISSING');
+ assert.equal((await operate(ctx.db,ctx.actor,'state')).links.length,0);
+}));
 test('attach reuses cross-owner creator and existing link without overwriting and replays old versions',()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),c=await creator(ctx);
  const link=await operate(ctx.db,ctx.admin,'link.save',{creator_id:c.id,project_id:ctx.project.id,status:'洽谈中',note:'Keep relation'});

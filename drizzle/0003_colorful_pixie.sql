@@ -1,0 +1,1 @@
+ALTER TABLE `crm_links` ADD `archived_at` text;
