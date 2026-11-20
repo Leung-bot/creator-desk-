@@ -146,6 +146,21 @@ test('result distinguishes failed stages and model verdicts and rejects unsafe s
   assert.match(html, /&lt;img/);
   assert.ok(!html.includes('href="javascript:'));
 });
+test('results explain code-only provider errors without requiring stored error prose', () => {
+  for (const [errorCode, message] of [
+    ['MODEL_OUTPUT_TRUNCATED', '模型输出被截断，本次结果未采用'],
+    ['MODEL_AUTH_ERROR', '模型服务鉴权失败，请检查服务端密钥和访问权限'],
+    ['YOUTUBE_TIMEOUT', 'YouTube 资料读取超时，可手动重试'],
+    ['MODEL_RATE_LIMIT', '模型服务请求过于频繁，任务已暂停'],
+  ]) {
+    const html = screeningResults(base({candidates:[{id:'c',stage:'failed',body:{errorCode,failedStage:'collect'}}]}));
+    // A result card and the collaboration view must both explain collection-stage errors.
+    assert.ok(html.split(message).length >= 3);
+  }
+  const html = screeningResults(base({candidates:[{id:'c',stage:'failed',body:{errorCode:'<script>unknown</script>',failedStage:'collect'}}]}));
+  assert.match(html, /&lt;script&gt;unknown/);
+  assert.doesNotMatch(html, /<script>/);
+});
 test('read-only users can browse without paid calls or create controls', async () => {
   const h = harness(() => base(), {
     id: 'other',

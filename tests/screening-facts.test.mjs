@@ -88,3 +88,43 @@ test('includes supplied videos across mixed durations and partial missing metric
   assert.equal(evidence.audienceCountry, null);
   assert.deepEqual(makeEvidence(syntheticChannel, []).views, {sampleSize:0,mean:null,median:null,maxShare:null});
 });
+
+test('missing titles preserve source identity and usable quotations without invented text', () => {
+  for (const title of [undefined, null, '']) {
+    const evidence = makeEvidence({id:'channel-x',title}, [
+      {id:'video-x',title,description:'Original description',views:0},
+    ]);
+    assert.deepEqual(evidence.docs, [
+      {id:'c:channel-x',url:'https://www.youtube.com/channel/channel-x',text:'\n'},
+      {id:'v:video-x',url:'https://www.youtube.com/watch?v=video-x',text:'\nOriginal description'},
+    ]);
+    assert.doesNotThrow(() => assertCitations([
+      {source_id:'v:video-x',quote:'Original description'},
+    ], evidence.docs));
+    assert.deepEqual(evidence.views, {sampleSize:1,mean:0,median:0,maxShare:null});
+    assert.equal(evidence.audienceCountry, null);
+  }
+});
+
+test('absent samples remain unknown while invalid sample structures fail explicitly', () => {
+  assert.deepEqual(summarizeViews(), {sampleSize:0,mean:null,median:null,maxShare:null});
+  assert.deepEqual(makeEvidence(syntheticChannel).views, summarizeViews([]));
+  for (const values of [null,{},'100',2]) {
+    for (const operation of [() => summarizeViews(values),() => makeEvidence(syntheticChannel,values)]) {
+      assert.throws(operation, error => error.code === 'EVIDENCE_INVALID' && error.status === 502);
+    }
+  }
+  for (const videos of [[null],[{}],[{id:''}]]) assert.throws(() => makeEvidence(syntheticChannel,videos), error => error.code === 'EVIDENCE_INVALID');
+});
+
+test('citation matching normalizes line endings only and never rewrites original data', () => {
+  const docs = [{id:'source',text:'Alpha\r\nBeta\nCase Sensitive with   spaces'}];
+  const citations = [{source_id:'source',quote:'Alpha\nBeta'}];
+  const original = structuredClone({docs,citations});
+  assert.doesNotThrow(() => assertCitations(citations, docs));
+  assert.deepEqual({docs,citations}, original);
+  for (const quote of ['alpha\nBeta','with spaces',' '.repeat(8)]) {
+    assert.throws(() => assertCitations([{source_id:'source',quote}], docs), error => error.code === 'CITATION_INVALID' && error.status === 502);
+  }
+  assert.throws(() => assertCitations([], null), error => error.code === 'EVIDENCE_INVALID');
+});

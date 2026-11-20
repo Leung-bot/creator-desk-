@@ -1,6 +1,6 @@
 import {parseCSV,csvText,headers as csvHeaders} from './crm-csv.mjs';
 import {createMailUI} from './crm-mail.mjs?v=projects2';
-import {createScreeningUI} from './crm-screening.mjs?v=projects1';
+import {createScreeningUI} from './crm-screening.mjs?v=screening-v3';
 import {renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs} from './crm-projects.mjs?v=projects2';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const names={overview:'工作概览',creators:'达人档案',projects:'项目管理',mail:'邮件工作台',followups:'跟进待办',settings:'团队与设置'};

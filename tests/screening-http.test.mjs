@@ -32,3 +32,12 @@ test('handler maps safe ScreeningError and hides generic provider details',async
  assert.equal(unknown.status,500);assert.ok(!JSON.stringify(await unknown.json()).includes('secret'));
  const denied=await handler(async()=>assert.fail(),async()=>{throw new CrmError('请先登录。',401);})(post('{}'));assert.equal(denied.status,401);
 });
+
+test('new adapter statuses stay distinct while returned task snapshots remain HTTP success',async()=>{
+ for(const [code,status] of [['MODEL_RATE_LIMIT',429],['MODEL_AUTH_ERROR',502],['YOUTUBE_TIMEOUT',504]]){
+  const response=await handler(async()=>{throw new ScreeningError(code,'安全提示',status);})(post('{}'));
+  assert.equal(response.status,status);assert.equal((await response.json()).code,code);
+ }
+ const response=await handler(async()=>({status:'paused',candidates:[{stage:'failed',body:{errorCode:'MODEL_RATE_LIMIT'}}]}))(post('{}'));
+ assert.equal(response.status,200);assert.equal((await response.json()).status,'paused');
+});

@@ -60,7 +60,10 @@ test('all role contracts require exact fields and bound every string and array',
     }
     for (const [field, [max, item]] of Object.entries(arrays)) {
       const value = typeof item === 'number' ? 'x'.repeat(item) : item;
-      for (const count of [0, max]) assert.equal(schema.safeParse({ ...valid, [field]: Array(count).fill(value) }).success, true);
+      for (const count of [0, max]) {
+        const needsRequest = schema === contracts.ReviewResult && field === 'requests' && valid.action === 'request_evidence';
+        assert.equal(schema.safeParse({ ...valid, [field]: Array(count).fill(value) }).success, !(needsRequest && count === 0));
+      }
       assert.equal(schema.safeParse({ ...valid, [field]: Array(max + 1).fill(value) }).success, false);
       assert.equal(schema.safeParse({ ...valid, [field]: 'not an array' }).success, false);
       assert.equal(schema.safeParse({ ...valid, [field]: [typeof item === 'number' ? 'x'.repeat(item + 1) : { ...item, injected: true }] }).success, false);
@@ -79,7 +82,7 @@ test('request fixes endpoint, headers, timeout and bounded JSON-mode body', asyn
   const message = { role: 'assistant', content: '{"notes":[],"missing":[]}' };
   const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 };
   const { api, calls } = await setup({ choices: [{ message }], usage, model: 'returned-model' }, { url: 'https://untrusted.test' });
-  assert.deepEqual(await api.call(messages), { message, usage, model: 'returned-model' });
+  assert.deepEqual(await api.call(messages), { message, usage, model: 'returned-model', finishReason: null });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.deepseek.com/chat/completions');
   assert.equal(calls[0].init.method, 'POST');
@@ -94,7 +97,7 @@ test('tool calls are transiently returned and tool requests omit JSON response f
   const tools = [{ type: 'function', function: { name: 'read_evidence', parameters: { type: 'object', properties: {} } } }];
   const message = { role: 'assistant', content: null, tool_calls: [{ id: 'call1', type: 'function', function: { name: 'read_evidence', arguments: '{}' } }] };
   const { api, calls } = await setup({ choices: [{ message }] });
-  assert.deepEqual(await api.call(messages, tools), { message, usage: null, model });
+  assert.deepEqual(await api.call(messages, tools), { message, usage: null, model, finishReason: null });
   const body = JSON.parse(calls[0].init.body);
   assert.deepEqual(body.tools, tools);
   assert.equal('response_format' in body, false);
@@ -128,10 +131,10 @@ test('redirects, server errors and fetch failures have unknown outcomes without 
 });
 
 test('known HTTP errors are sanitized, including unreadable error bodies', async () => {
-  for (const [status, expected] of [[403, 'MODEL_REJECTED'], [429, 'MODEL_RATE_LIMIT']]) {
+  for (const [status, expected] of [[400, 'MODEL_REJECTED'], [401, 'MODEL_AUTH_ERROR'], [403, 'MODEL_AUTH_ERROR'], [429, 'MODEL_RATE_LIMIT']]) {
     for (const response of [Response.json({ error: { message: `${key} raw-provider-data` } }, { status }), new Response(`${key} raw-provider-data`, { status })]) {
       const { api, calls } = await setup(response);
-      await assert.rejects(api.call(messages), errorCode(expected));
+      await assert.rejects(api.call(messages), errorCode(expected, status === 429 ? 429 : 502));
       assert.equal(calls.length, 1);
     }
   }
@@ -195,9 +198,9 @@ test('content JSON is left for the executor and no provider data is logged', asy
   for (const method of ['log', 'warn', 'error', 'info', 'debug']) t.mock.method(console, method, (...args) => logged.push(args));
   const message = { role: 'assistant', content: 'executor must parse this' };
   const { api } = await setup({ choices: [{ message }] });
-  assert.deepEqual(await api.call(messages), { message, usage: null, model });
+  assert.deepEqual(await api.call(messages), { message, usage: null, model, finishReason: null });
   const failed = await setup(Response.json({ error: `${key} raw-provider-data` }, { status: 403 }));
-  await assert.rejects(failed.api.call(messages), errorCode('MODEL_REJECTED'));
+  await assert.rejects(failed.api.call(messages), errorCode('MODEL_AUTH_ERROR'));
   assert.deepEqual(logged, []);
 });
 
@@ -214,4 +217,75 @@ test('four role prompts state output fields, evidence boundaries and human autho
   assert.match(ROLE_PROMPTS.researcher, /Do not infer audience demographics, prices or private analytics/);
   assert.match(ROLE_PROMPTS.analyst, /Country settings are not audience geography/);
   assert.match(ROLE_PROMPTS.reviewer, /Do not approve CRM insertion/);
+});
+
+test('free text is trimmed, blank members are rejected, and source quotations stay verbatim', () => {
+  const rubric = {product:' Product ',content_goal:' Goal ',target_markets:[' US '],target_languages:[],explicit_requirements:[],unknowns:[]};
+  const before = structuredClone(rubric);
+  assert.equal(contracts.Rubric.parse(rubric).product, 'Product');
+  assert.deepEqual(contracts.Rubric.parse(rubric).target_markets, ['US']);
+  assert.deepEqual(rubric, before);
+  assert.equal(contracts.Rubric.safeParse({...rubric,product:' \t '}).success, false);
+  assert.equal(contracts.Rubric.safeParse({...rubric,target_markets:[' ']}).success, false);
+  for (const value of [{notes:[' '],missing:[]},{notes:[],missing:['\n']}]) assert.equal(contracts.ResearchResult.safeParse(value).success, false);
+  assert.equal(contracts.AnalystResult.safeParse({...analyst,reason:' '}).success, false);
+  assert.equal(contracts.Citation.safeParse({source_id:'x',quote:' '.repeat(8)}).success, false);
+  const quote = {source_id:'v:exact',quote:'  Exact source quotation.  '};
+  assert.deepEqual(contracts.Citation.parse(quote), quote);
+});
+
+test('only evidence requests require a nonempty requests array', () => {
+  for (const action of contracts.REVIEW_ACTIONS) {
+    const value = {action,reason:'Reason',requests:[],evidence:[]};
+    assert.equal(contracts.ReviewResult.safeParse(value).success, action !== 'request_evidence');
+    assert.equal(contracts.ReviewResult.safeParse({...value,requests:[' ']}).success, false);
+    assert.equal(contracts.ReviewResult.safeParse({...value,requests:['Expand the sample']}).success, true);
+  }
+});
+
+test('blank configuration and malformed model inputs fail before any request', async () => {
+  for(const options of [{apiKey:'  '},{apiKey:3},{model:'\t'},{model:null}]){
+    const {api,calls}=await setup({},options);await assert.rejects(api.call(messages),errorCode('MODEL_NOT_CONFIGURED',503));assert.equal(calls.length,0);
+  }
+  const {api,calls}=await setup({});
+  for(const value of [undefined,null,{},[],[null],[{}],[{role:' '}]])await assert.rejects(api.call(value),errorCode('MODEL_INVALID_INPUT',400));
+  for(const tools of [null,{},[null],[{type:'invalid'}]])await assert.rejects(api.call(messages,tools),errorCode('MODEL_INVALID_INPUT',400));
+  const circular={role:'user',content:'x'};circular.self=circular;
+  await assert.rejects(api.call([circular]),errorCode('MODEL_INVALID_INPUT',400));assert.equal(calls.length,0);
+});
+
+test('trimmed credentials are used and tool definitions share the input character budget', async () => {
+  const {api,calls}=await setup({choices:[{message:{content:'{}'}}]}, {apiKey:' '+key+' ',model:' '+model+' '});
+  const tools=[{type:'function',function:{name:'read',description:'',parameters:{type:'object',properties:{}}}}];
+  tools[0].function.description='x'.repeat(contracts.POLICY.maxInputChars-JSON.stringify(messages).length-JSON.stringify(tools).length);
+  assert.equal(JSON.stringify(messages).length+JSON.stringify(tools).length,64000);
+  assert.equal((await api.call(messages,tools)).model,model);
+  assert.equal(calls[0].init.headers.Authorization,'Bearer '+key);assert.equal(JSON.parse(calls[0].init.body).model,model);
+  tools[0].function.description+='x';await assert.rejects(api.call(messages,tools),errorCode('MODEL_INPUT_LIMIT',413));assert.equal(calls.length,1);
+});
+
+test('known incomplete responses preserve finish reason and usage without fabricating content', async () => {
+  for(const finish_reason of ['length','aborted','content_filter']){
+    const message={content:null,tool_calls:[{function:{arguments:'partial'}}]},usage={total_tokens:19};
+    const {api}=await setup({choices:[{finish_reason,message}],usage});
+    assert.deepEqual(await api.call(messages),{message,usage,model,finishReason:finish_reason});
+  }
+  for(const finish_reason of ['provider-secret',123,{}]){
+    const {api}=await setup({choices:[{finish_reason,message:{content:'{}'}}]});await assert.rejects(api.call(messages),errorCode('MODEL_INVALID_RESPONSE'));
+  }
+});
+
+test('opted-in diagnostics contain only safe metadata and cannot replace provider errors', async () => {
+  const diagnostics=[];
+  const response=()=>Response.json({error:{message:key+' raw-provider-data'}},{status:401,headers:{'x-request-id':'request-123'}});
+  const {api}=await setup(response(),{diagnose:details=>diagnostics.push(details)});
+  await assert.rejects(api.call(messages),errorCode('MODEL_AUTH_ERROR'));
+  assert.deepEqual(diagnostics,[{code:'MODEL_AUTH_ERROR',upstreamStatus:401,requestId:'request-123'}]);
+  for(const id of [key,'<script>','x'.repeat(129)]){
+    const captured=[];const h=await setup(Response.json({error:key},{status:403,headers:{'x-request-id':id}}),{diagnose:x=>captured.push(x)});
+    await assert.rejects(h.api.call(messages),errorCode('MODEL_AUTH_ERROR'));assert.equal(Object.hasOwn(captured[0],'requestId'),false);assert.ok(!JSON.stringify(captured).includes(key));
+  }
+  for(const diagnose of [()=>{throw Error('logging failed');},async()=>{throw Error('logging failed');},()=>new Promise(()=>{})]){
+    const h=await setup(response(),{diagnose});await assert.rejects(h.api.call(messages),errorCode('MODEL_AUTH_ERROR'));assert.equal(h.calls.length,1);
+  }
 });

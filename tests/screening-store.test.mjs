@@ -191,3 +191,10 @@ test('two concurrent below-cap planner reservations both succeed',()=>withScreen
  await Promise.all([1,2].map(()=>reserveCall(db,actor,{runId:r.id,leaseToken:lease.leaseToken})));
  const read=await readRun(db,r.id);assert.equal(read.planner_calls,2);assert.equal(read.batch_calls,2);assert.equal(read.reserved_calls,2);
 }));
+
+test('finish reasons are persisted only from a small safe allowlist',()=>withScreeningDb(async({db,actor,project})=>{
+ const r=await createRun(db,actor,input(project)),lease=await claimStep(db,actor,{runId:r.id,version:r.version,kind:'plan'});
+ for(const finishReason of ['length','SECRET_FINISH_REASON'])await recordEvent(db,actor,{runId:r.id,leaseToken:lease.leaseToken,event:{kind:'model',finishReason,usage:{total_tokens:1}}});
+ const view=await readRun(db,r.id),events=view.events.filter(e=>e.kind==='model');
+ assert.equal(events.length,2);assert.equal(events.filter(e=>e.summary.finishReason==='length').length,1);assert.equal(events.filter(e=>!Object.hasOwn(e.summary,'finishReason')).length,1);assert.ok(!JSON.stringify(view.events).includes('SECRET_FINISH_REASON'));
+}));

@@ -75,7 +75,11 @@ test('citation and schema failures allow one persisted redo, never accept bad as
  const p=provider([{notes:[],missing:[]},{verdict:'priority',reason:'Unsupported',evidence:[{source_id:'no-source',quote:'nonexistent quotation'}],missing:[]},{verdict:'consider',reason:'Needs human',evidence:[],missing:[]},{action:'ready_for_human',reason:'Review complete',requests:[],evidence:[]}]);
  let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);r=await step(ctx,p,r);r=await step(ctx,p,r);
  assert.equal(r.candidates[0].stage,'analyze');assert.equal(r.candidates[0].body.assessment,undefined);assert.equal(r.candidates[0].body.schemaRetries.analyze,1);
- r=await step(ctx,p,r);assert.equal(r.candidates[0].stage,'review');r=await step(ctx,p,r);assert.equal(r.candidates[0].stage,'human');
+ r=await step(ctx,p,r);assert.equal(r.candidates[0].stage,'review');
+ for(const key of ['failedStage','errorCode','error','requiresConfirmation','retryable'])assert.equal(Object.hasOwn(r.candidates[0].body,key),false);
+ assert.equal(r.candidates[0].body.schemaRetries.analyze,1);
+ assert.ok(r.events.some(e=>e.summary.code==='CITATION_INVALID'));
+ r=await step(ctx,p,r);assert.equal(r.candidates[0].stage,'human');
  assert.equal(r.reserved_calls,4);assert.equal(r.usage.total_tokens,72);assert.equal(r.usage.complete,true);
  const q=provider([{unexpected:true},{unexpected:true}]);let s=await confirm(ctx,q,await live(ctx,q));s=await step(ctx,q,s);s=await step(ctx,q,s);s=await step(ctx,q,s);
  assert.equal(s.candidates[0].stage,'failed');assert.equal(s.candidates[0].body.retryable,false);
@@ -87,7 +91,9 @@ test('unknown stage needs confirmed retry; quota pauses, budgets and counters pe
  const input={run_id:r.id,version:r.version,candidate_id:c.id,candidate_version:c.version};
  await assert.rejects(invoke(ctx.db,ctx.actor,'retry',input,p.runtime),e=>e.code==='MODEL_OUTCOME_UNKNOWN');
  r=await invoke(ctx.db,ctx.actor,'retry',{...input,confirm_unknown:true},p.runtime);assert.equal(r.status,'paused');
+ assert.equal(r.candidates[0].body.failedStage,'research');
  r=await invoke(ctx.db,ctx.actor,'resume',{run_id:r.id,version:r.version},p.runtime);r=await step(ctx,p,r);assert.equal(p.calls,2);assert.equal(r.reserved_calls,2);
+ assert.equal(Object.hasOwn(r.candidates[0].body,'failedStage'),false);
  const q=provider();q.quota();let s=await confirm(ctx,q,await live(ctx,q));s=await step(ctx,q,s);assert.equal(s.status,'paused');assert.equal(s.candidates[0].body.errorCode,'YOUTUBE_QUOTA');assert.equal(q.calls,0);
 }));
 test('ownership, blank briefs and malicious references consume no provider calls',()=>withScreeningDb(async ctx=>{
@@ -196,7 +202,7 @@ test('documented hold and reject decisions record human choices without CRM writ
 }));
 test('model provenance retains safe version and rejects provider key echoes or arbitrary text',()=>withScreeningDb(async ctx=>{
  for(const reported of ['deepseek-v3.2-20261101','version-MODEL_SECRET-leak','YT_SECRET','provider message <script>']){
-  const p=provider();const original=p.runtime.fetcher;p.runtime.fetcher=async(url,options)=>{const response=await original(url,options);if(!String(url).includes('deepseek'))return response;const body=await response.json();body.model=reported;return Response.json(body);};
+  const p=provider();p.runtime.modelKey=' MODEL_SECRET ';const original=p.runtime.fetcher;p.runtime.fetcher=async(url,options)=>{const response=await original(url,options);if(!String(url).includes('deepseek'))return response;const body=await response.json();body.model=reported;return Response.json(body);};
   let r=await live(ctx,p);r=await invoke(ctx.db,ctx.actor,'plan',{run_id:r.id,version:r.version},p.runtime);const e=r.events.find(e=>e.kind==='model');
   assert.equal(e.summary.model,reported==='deepseek-v3.2-20261101'?reported:'configured-model');assert.equal(r.settings.model_name,'configured-model');
   if(reported!=='deepseek-v3.2-20261101')assert.equal(e.summary.reason,'reported_model_unavailable');assert.ok(!JSON.stringify(r).includes('MODEL_SECRET'));assert.ok(!JSON.stringify(r).includes('YT_SECRET'));assert.ok(!JSON.stringify(r).includes('<script>'));
@@ -214,4 +220,69 @@ test('review revision audit survives final review and bounds validated summary t
  const p=provider([{notes:[],missing:[]},assessment,{action:'revise_assessment',reason:'R'.repeat(600),requests:['Q'.repeat(300),'Second request'],evidence:[]},assessment,{action:'ready_for_human',reason:'Final review',requests:[],evidence:[]}]);
  let r=await confirm(ctx,p,await live(ctx,p));for(let i=0;i<6;i++)r=await step(ctx,p,r);
  assert.equal(r.candidates[0].body.review.action,'ready_for_human');const e=r.events.find(e=>e.summary.action==='revise_assessment');assert.ok(e);assert.equal(e.role,'reviewer');assert.equal(e.summary.reason,'R'.repeat(300));assert.equal(e.summary.summary,'Q'.repeat(300));assert.equal(e.summary.count,10);
+}));
+
+test('exact confirmation of a legacy rubric preserves its whitespace snapshot without calls or writes',()=>withScreeningDb(async ctx=>{
+ const p=provider();let r=await confirm(ctx,p,await live(ctx,p));
+ const legacy={...r.rubric,product:' Legacy product ',target_markets:[' US '],unknowns:[' Budget ']};
+ const serialized=JSON.stringify(legacy);
+ ctx.sqlite.prepare("UPDATE screening_runs SET rubric_json=?,settings_json=json_set(settings_json,'$.prompt_version','screening-v2') WHERE id=?").run(serialized,r.id);
+ r=await invoke(ctx.db,ctx.actor,'get',{run_id:r.id});
+ const again=await invoke(ctx.db,ctx.actor,'confirm_brief',{run_id:r.id,version:r.version,rubric:r.rubric},p.runtime);
+ assert.deepEqual(again.rubric,legacy);assert.equal(again.version,r.version);assert.equal(p.calls,0);
+ assert.equal(ctx.sqlite.prepare('SELECT rubric_json FROM screening_runs WHERE id=?').get(r.id).rubric_json,serialized);
+ await assert.rejects(invoke(ctx.db,ctx.actor,'confirm_brief',{run_id:r.id,version:r.version,rubric:{...legacy,product:'Changed'}},p.runtime),e=>e.code==='RUBRIC_CONFIRMED');
+}));
+
+function truncatedProvider(sequence, every=false){
+ const p=provider(sequence),fetcher=p.runtime.fetcher;let generations=0;
+ p.runtime.fetcher=async(url,options)=>{
+  const response=await fetcher(url,options);
+  if(new URL(url).hostname!=='api.deepseek.com')return response;
+  const payload=await response.json();
+  if(every||generations===0){payload.choices[0].finish_reason='length';payload.choices[0].message={role:'assistant',content:null,tool_calls:[{id:'partial',type:'function',function:{name:'recent_uploads',arguments:'{"count":20}'}}]};}
+  generations++;return Response.json(payload);
+ };
+ return p;
+}
+
+test('candidate truncation retains known usage, never expands tools, and recovers once',()=>withScreeningDb(async ctx=>{
+ const p=truncatedProvider([{notes:['Ignored'],missing:[]},{notes:['Confirmed'],missing:[]}]);
+ let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);r=await step(ctx,p,r);
+ assert.equal(p.calls,1);assert.equal(r.reserved_calls,1);assert.equal(r.candidates[0].stage,'research');
+ assert.equal(r.candidates[0].body.research,undefined);assert.equal(r.candidates[0].body.videos.length,10);assert.equal(r.candidates[0].body.initialSnapshot.videos.length,10);
+ assert.equal(r.candidates[0].body.errorCode,'MODEL_OUTPUT_TRUNCATED');assert.equal(r.usage.known_model_events,1);assert.equal(r.usage.unreturned_calls,0);assert.equal(r.usage.total_tokens,18);assert.equal(r.usage.complete,true);
+ assert.equal(r.events.find(e=>e.kind==='model').summary.finishReason,'length');
+ r=await step(ctx,p,r);assert.equal(p.calls,2);assert.equal(r.candidates[0].stage,'analyze');assert.deepEqual(r.candidates[0].body.research.notes,['Confirmed']);
+ assert.equal(r.candidates[0].body.schemaRetries.research,1);assert.equal(Object.hasOwn(r.candidates[0].body,'failedStage'),false);assert.equal(r.usage.total_tokens,36);
+ assert.ok(!JSON.stringify(r).includes('SECRET_REASONING'));
+}));
+
+test('two candidate truncations exhaust the shared retry without replay or a fabricated result',()=>withScreeningDb(async ctx=>{
+ const p=truncatedProvider([rubric,rubric],true);let r=await confirm(ctx,p,await live(ctx,p));
+ for(let i=0;i<3;i++)r=await step(ctx,p,r);
+ const c=r.candidates[0];assert.equal(c.stage,'failed');assert.equal(c.body.retryable,false);assert.equal(c.body.schemaRetries.research,2);assert.equal(c.body.research,undefined);
+ await assert.rejects(invoke(ctx.db,ctx.actor,'retry',{run_id:r.id,version:r.version,candidate_id:c.id,candidate_version:c.version},p.runtime),e=>e.code==='INVALID_STAGE');
+ assert.equal(p.calls,2);assert.equal(r.reserved_calls,2);assert.equal(r.usage.total_tokens,36);assert.equal(r.usage.complete,true);
+}));
+
+test('planner truncations keep usage and stop at the existing two-call limit',()=>withScreeningDb(async ctx=>{
+ const p=truncatedProvider([rubric,rubric],true);let r=await live(ctx,p);
+ for(let i=1;i<=2;i++){
+  r=await invoke(ctx.db,ctx.actor,'plan',{run_id:r.id,version:r.version},p.runtime);
+  assert.equal(r.settings.plan_error,'MODEL_OUTPUT_TRUNCATED');assert.equal(r.planner_calls,i);assert.equal(r.rubric,null);assert.equal(r.usage.total_tokens,18*i);assert.equal(r.usage.complete,true);
+ }
+ await assert.rejects(invoke(ctx.db,ctx.actor,'plan',{run_id:r.id,version:r.version},p.runtime),e=>e.code==='PLANNER_LIMIT');assert.equal(p.calls,2);
+}));
+
+test('configuration rejects whitespace and model authentication stays a safe task error',()=>withScreeningDb(async ctx=>{
+ const p=provider();
+ const status=await invoke(ctx.db,ctx.actor,'status',{}, {...p.runtime,youtubeKey:' ',modelKey:' ',modelName:' '});
+ assert.equal(status.youtubeConfigured,false);assert.equal(status.modelConfigured,false);
+ await assert.rejects(live(ctx,{runtime:{...p.runtime,modelKey:' '}}),e=>e.code==='CONFIG_REQUIRED');assert.equal(p.calls,0);
+ const fetcher=p.runtime.fetcher,diagnostics=[];p.runtime.diagnose=x=>diagnostics.push(x);
+ p.runtime.fetcher=async(url,options)=>{const response=await fetcher(url,options);return new URL(url).hostname==='api.deepseek.com'?Response.json({error:'MODEL_SECRET raw-provider-data'},{status:403}):response;};
+ let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);r=await step(ctx,p,r);
+ assert.equal(r.candidates[0].stage,'failed');assert.equal(r.candidates[0].body.errorCode,'MODEL_AUTH_ERROR');assert.match(r.candidates[0].body.error,/服务端密钥/);
+ assert.deepEqual(diagnostics,[{code:'MODEL_AUTH_ERROR',upstreamStatus:403}]);assert.ok(!JSON.stringify(r).includes('MODEL_SECRET'));
 }));

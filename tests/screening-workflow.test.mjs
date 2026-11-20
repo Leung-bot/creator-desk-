@@ -51,10 +51,10 @@ test('review routes both rework actions and enforces the exact two-round boundar
       assert.deepEqual(next.body.missing, c.body.missing);
       if (rework >= 2) assert.ok(next.body.stopReason);
     }
-    assert.equal(afterReview({ body: {} }, { action }).rework, 1);
+    assert.equal(afterReview({ stage:'review', body: {} }, { action }).rework, 1);
   }
   assert.equal(afterReview(candidate('review', { rework: 2 }), { action: 'ready_for_human' }).rework, 2);
-  assert.equal(afterReview({ body: {} }, { action: 'ready_for_human' }).rework, 0);
+  assert.equal(afterReview({ stage:'review', body: {} }, { action: 'ready_for_human' }).rework, 0);
 });
 
 test('unsupported review actions are rejected even when rework is exhausted', () => {
@@ -131,4 +131,38 @@ test('failure messages only expose sanitized short typed errors, with generic fa
     assert.ok(!JSON.stringify(result).includes('secret-token-123'));
     assert.equal(result.pause, false);
   }
+});
+
+test('empty sanitized typed errors retain failure context and show a useful fallback', () => {
+  for (const message of ['', ' \u0000\t\n\u007f ']) {
+    const result = route(candidate('research'), fail('YOUTUBE_RESPONSE', message));
+    assert.equal(result.candidate.body.error, '本步骤未完成，请稍后重试。');
+    assert.equal(result.candidate.body.errorCode, 'YOUTUBE_RESPONSE');
+    assert.equal(result.candidate.body.failedStage, 'research');
+    assert.equal(result.candidate.stage, 'failed');
+    assert.equal(result.retryable, true);
+  }
+});
+
+test('review results reject every nonreview stage before routing', () => {
+  for (const stage of [undefined,'collect','research','analyze','human','failed','unknown_outcome']) {
+    assert.throws(() => afterReview({...candidate(),stage}, {action:'ready_for_human'}), error => error.code === 'INVALID_STAGE');
+  }
+  assert.throws(() => afterReview(null, {action:'ready_for_human'}), error => error.code === 'INVALID_STAGE');
+});
+
+test('successful review clears current errors but retains retry counts and evidence', () => {
+  const c = candidate('review', {body:{failedStage:'analyze',errorCode:'MODEL_SCHEMA',error:'Old error',requiresConfirmation:true,retryable:true,schemaRetries:{analyze:1},evidence:{docs:[]},assessment:{verdict:'consider'}}});
+  const before=structuredClone(c);
+  const result=afterReview(c,{action:'ready_for_human',reason:'Checked',requests:[],evidence:[]});
+  for(const key of ['failedStage','errorCode','error','requiresConfirmation','retryable'])assert.equal(Object.hasOwn(result.body,key),false);
+  assert.deepEqual(result.body.schemaRetries,{analyze:1});assert.deepEqual(result.body.evidence,c.body.evidence);
+  assert.equal(result.model_calls,7);assert.equal(result.stage,'human');assert.deepEqual(c,before);
+});
+
+test('truncation and schema errors share one retry without resetting paid calls',()=>{
+ const first=route(candidate('analyze'),fail('MODEL_OUTPUT_TRUNCATED'));
+ assert.equal(first.candidate.stage,'analyze');assert.equal(first.candidate.body.schemaRetries.analyze,1);
+ const second=route(first.candidate,fail('MODEL_SCHEMA'));
+ assert.equal(second.candidate.stage,'failed');assert.equal(second.retryable,false);assert.equal(second.candidate.body.schemaRetries.analyze,2);
 });

@@ -192,3 +192,12 @@ test('role input exposes missing facts as unknown without invented demographics 
     research: null, assessment: null, review_feedback: null,
   });
 });
+
+test('incomplete generation records usage before rejection and never invokes its tools',async()=>{
+ for(const finishReason of ['length','aborted','content_filter']){
+  let calls=0;const f=fixture([],{model:{call:async()=>{calls++;return {message:toolMessage(toolCall()),usage:{total_tokens:19},model:'version',finishReason};}}});
+  await assert.rejects(f.execute(),errorCode(finishReason==='length'?'MODEL_OUTPUT_TRUNCATED':'MODEL_INVALID_RESPONSE'));
+  assert.equal(calls,1);assert.deepEqual(f.reservations,[1]);assert.deepEqual(f.runs,[]);
+  assert.deepEqual(f.events,[{kind:'model',role:'researcher',model:'version',usage:{total_tokens:19},finishReason}]);
+ }
+});

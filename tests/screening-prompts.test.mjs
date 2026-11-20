@@ -21,10 +21,20 @@ test('new runs and actual model events record the corrected prompt version; old 
  const runtime={youtubeKey:'fake-youtube',modelKey:'fake-model',modelName:'fixture',fetcher:async()=>Response.json({choices:[{message:{content:JSON.stringify(prompts.ROLE_OUTPUT_EXAMPLES.planner)}}]})};
  const call=(a,v)=>operate(db,actor,'screening.'+a,v,runtime);
  let run=await call('create',{project_id:project.id,request_id:'prompt-version-test',input_text:'@test'});
- assert.equal(run.settings.prompt_version,'screening-v2');
+ assert.equal(run.settings.prompt_version,prompts.PROMPT_VERSION);
  run=await call('plan',{run_id:run.id,version:run.version});
- assert.equal(run.events.find(e=>e.kind==='model').summary.prompt_version,'screening-v2');
+ assert.equal(run.events.find(e=>e.kind==='model').summary.prompt_version,prompts.PROMPT_VERSION);
  sqlite.prepare("UPDATE crm_members SET role='admin' WHERE id=?").run(actor.id);
- sqlite.prepare("UPDATE screening_runs SET settings_json=json_set(settings_json,'$.prompt_version','screening-v1','$.rubric_confirmed',true) WHERE id=?").run(run.id);
+ sqlite.prepare("UPDATE screening_runs SET settings_json=json_set(settings_json,'$.prompt_version','screening-v2','$.rubric_confirmed',true) WHERE id=?").run(run.id);
  await assert.rejects(call('compare',{source_run_id:run.id,request_id:'old-prompts',evaluation_variant:'single'}),e=>e.code==='EVALUATION_PROMPT_MISMATCH');
 }));
+
+test('role instructions use Chinese explanations and reserve citation contracts for the citing roles', () => {
+ for(const prompt of Object.values(prompts.ROLE_PROMPTS))assert.match(prompt,/Simplified Chinese/);
+ for(const role of ['planner','researcher'])assert.doesNotMatch(prompts.ROLE_PROMPTS[role],/source_id|quote \(string|Example source IDs/);
+ for(const role of ['analyst','reviewer']){
+  assert.match(prompts.ROLE_PROMPTS[role],/original source language/);
+  assert.match(prompts.ROLE_PROMPTS[role],/placeholders/);
+  assert.equal(prompts.ROLE_OUTPUT_EXAMPLES[role].evidence.length,1);
+ }
+});
