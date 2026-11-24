@@ -31,6 +31,17 @@ test('analyst schema rejects approval and audience demographic injection', () =>
   assert.equal(contracts.AnalystResult.safeParse({ ...analyst, approved: true, audienceCountry: 'PH' }).success, false);
 });
 
+test('discovery envelope passes the existing model adapter with JSON mode and no search tool',async()=>{
+ const { executeRole } = await import('../lib/screening/agents.mjs');
+ const { DISCOVERY_OUTPUT_EXAMPLE, DISCOVERY_PROMPT_VERSION } = await import('../lib/screening/prompts.mjs');
+ const {api,calls}=await setup({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(DISCOVERY_OUTPUT_EXAMPLE)}}],usage:{prompt_tokens:100,completion_tokens:70,total_tokens:170}});
+ const events=[],reservations=[];
+ const output=await executeRole({role:'planner',plannerVariant:'discover',input:{brief:'便携音箱，户外产品评测'},model:api,reserve:async n=>reservations.push(n),event:async e=>events.push(e)});
+ assert.deepEqual(output,contracts.DiscoveryPlan.parse(DISCOVERY_OUTPUT_EXAMPLE));assert.deepEqual(reservations,[1]);assert.equal(calls.length,1);
+ const body=JSON.parse(calls[0].init.body);assert.equal(calls[0].url,'https://api.deepseek.com/chat/completions');assert.equal(body.tools,undefined);assert.deepEqual(body.response_format,{type:'json_object'});assert.deepEqual(body.thinking,{type:'disabled'});assert.equal(body.max_tokens,2000);
+ assert.equal(events[0].usage.total_tokens,170);assert.equal(events[0].role,'planner');assert.equal(events[0].prompt_version,DISCOVERY_PROMPT_VERSION);
+});
+
 test('timeout has unknown outcome and exactly one HTTP attempt', async () => {
   const { api, calls } = await setup(new DOMException('timeout', 'TimeoutError'));
   await assert.rejects(api.call(messages), errorCode('MODEL_OUTCOME_UNKNOWN'));

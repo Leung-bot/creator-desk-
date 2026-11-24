@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { parseCSV, csvText, headers as csvHeaders } from '../public/crm-csv.mjs';
+import { createDiscoveryWorkspace, parseDiscoveryRoute, discoveryHash } from '../public/discovery-workspace.mjs';
 
 const crmSource = readFileSync(new URL('../public/crm.js', import.meta.url), 'utf8')
   .replace(/^import .*\n/gm, '')
@@ -59,6 +60,7 @@ function crmHarness(onImport = rows => Response.json({ items: rows.map((row, i) 
     location: { hash: '' },
     setTimeout: () => 1, clearTimeout() {},
     parseCSV, csvText, csvHeaders, Blob,
+    createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
     URL: { createObjectURL(blob) { const id = 'blob:' + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL() {} },
     createMailUI: () => ({ loadStatus: async () => {}, afterRender() {} }),
     createScreeningUI: () => ({open:async()=>{},render:()=>'',afterRender(){},leave(){}}),

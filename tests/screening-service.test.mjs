@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operate } from '../lib/crm.mjs';
 import { withScreeningDb } from './helpers/d1.mjs';
+import { CONTRACT_LIMITS, POLICY, SEARCH_LANGUAGE_CODES, SEARCH_REGION_CODES } from '../lib/screening/contracts.mjs';
+import { DISCOVERY_PROMPT_VERSION } from '../lib/screening/prompts.mjs';
 const rubric={product:'Speaker',content_goal:'Outdoor tests',target_markets:[],target_languages:[],explicit_requirements:[],unknowns:[]};
 const invoke=(db,a,action,input={},runtime={})=>operate(db,a,'screening.'+action,input,runtime);
 test('screening status is safe and current membership gates configuration',()=>withScreeningDb(async({db,sqlite,actor,viewer,project})=>{
  const runtime={youtubeKey:'secret',modelKey:'secret',modelName:'model',fetcher:()=>{throw Error('network forbidden');}};
- assert.deepEqual(await invoke(db,viewer,'status',{},runtime),{youtubeConfigured:true,modelConfigured:true,modelName:'model',batchSize:20});
+ assert.deepEqual(await invoke(db,viewer,'status',{},runtime),{youtubeConfigured:true,modelConfigured:true,modelName:'model',batchSize:20,discovery:{promptVersion:DISCOVERY_PROMPT_VERSION,maxSearchCalls:POLICY.maxSearchCalls,maxCandidates:POLICY.maxDiscoverCandidates,defaultTargetCount:POLICY.defaultDiscoverTarget,queryLimits:{maxChars:CONTRACT_LIMITS.searchQueryChars,minDays:CONTRACT_LIMITS.searchMinDays,maxDays:CONTRACT_LIMITS.searchMaxDays,defaultDays:CONTRACT_LIMITS.searchDefaultDays},languageCodes:SEARCH_LANGUAGE_CODES,regionCodes:SEARCH_REGION_CODES}});
  await assert.rejects(invoke(db,viewer,'create',{project_id:project.id,request_id:'viewer',input_text:'@test'},runtime),e=>e.code==='FORBIDDEN');
  sqlite.prepare('UPDATE crm_members SET active=0 WHERE id=?').run(actor.id);
  await assert.rejects(invoke(db,actor,'status',{},runtime),e=>e.code==='FORBIDDEN');

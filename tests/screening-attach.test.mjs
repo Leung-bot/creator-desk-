@@ -9,6 +9,52 @@ const input=({run,candidate},extra={})=>({run_id:run.id,version:run.version,cand
 const attach=(ctx,v,a=ctx.actor)=>operate(ctx.db,a,'screening.attach',v,{fetcher(){throw Error('No network');}});
 const creator=(ctx,extra={},a=ctx.admin)=>operate(ctx.db,a,'creator.save',{name:'Existing',platform:'YouTube',handle:'demo',note:'Keep existing note',...extra});
 const count=(ctx,table)=>ctx.sqlite.prepare(`SELECT count(*) n FROM ${table}`).get().n;
+async function discoverReady(ctx){
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
+ ctx.sqlite.prepare("UPDATE screening_runs SET settings_json=json_set(settings_json,'$.sourceType','discover','$.targetCount',20,'$.discovery',json(?)) WHERE id=?").run(JSON.stringify({phase:'completed',attempts:[]}),ready.run.id);
+ const run=await readRun(ctx.db,ready.run.id);return {run,candidate:run.candidates[0]};
+}
+
+test('discover attachment creates a creator, advances its identity snapshot, and replays without duplicates',()=>withScreeningDb(async ctx=>{
+ const ready=await discoverReady(ctx),v=input(ready),saved=await attach(ctx,v);
+ assert.equal(count(ctx,'crm_creators'),1);assert.equal(count(ctx,'crm_links'),1);
+ assert.deepEqual(await attach(ctx,v),saved);
+ const r=await readRun(ctx.db,ready.run.id);assert.equal(r.candidates[0].stage,'attached');
+ assert.ok(!JSON.stringify(r).includes('identitySnapshot'));assert.ok(!JSON.stringify(r).includes('identityBody'));
+}));
+test('discover cannot select a contactable alias when another credible match is do-not-contact',()=>withScreeningDb(async ctx=>{
+ const ready=await discoverReady(ctx),one=await creator(ctx),two=await creator(ctx,{handle:'canonical',profile_url:'https://youtube.com/channel/'+ready.candidate.body.channel.id});
+ await operate(ctx.db,ctx.admin,'creator.block',{id:two.id,version:1,reason:'Declined'});
+ await assert.rejects(attach(ctx,input(ready,{existing_creator_id:one.id})),e=>e.code==='DO_NOT_CONTACT');
+ assert.equal(count(ctx,'crm_links'),0);
+}));
+test('a new DNC alias added between discover identity read and write rolls back the CRM mutation',()=>withScreeningDb(async ctx=>{
+ const ready=await discoverReady(ctx),existing=await creator(ctx),batch=ctx.db.batch;let once=true;
+ ctx.db.batch=async statements=>{
+  if(once&&statements.length===4){
+   once=false;const duplicate=await creator(ctx,{handle:'late-canonical',profile_url:'https://youtube.com/channel/'+ready.candidate.body.channel.id});
+   await operate(ctx.db,ctx.admin,'creator.block',{id:duplicate.id,version:1,reason:'Do not contact'});
+  }
+  return batch(statements);
+ };
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');
+ assert.equal(count(ctx,'crm_links'),0);assert.equal((await readRun(ctx.db,ready.run.id)).candidates[0].stage,'human');
+ assert.equal(ctx.sqlite.prepare('SELECT do_not_contact FROM crm_creators WHERE id=?').get(existing.id).do_not_contact,0);
+}));
+test('discover rechecks all matches before adopting the snapshot after its own creator insert',()=>withScreeningDb(async ctx=>{
+ const ready=await discoverReady(ctx),batch=ctx.db.batch;let once=true;
+ ctx.db.batch=async statements=>{
+  const result=await batch(statements);
+  if(once&&statements.length===4){
+   once=false;const duplicate=await creator(ctx,{handle:'alias-after-insert',profile_url:'https://youtube.com/channel/'+ready.candidate.body.channel.id+'/videos'});
+   await operate(ctx.db,ctx.admin,'creator.block',{id:duplicate.id,version:1,reason:'Do not contact'});
+  }
+  return result;
+ };
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='DO_NOT_CONTACT');
+ assert.equal(count(ctx,'crm_links'),0);assert.equal(count(ctx,'crm_creators'),2);
+ const r=await readRun(ctx.db,ready.run.id);assert.equal(r.candidates[0].stage,'human');assert.equal(r.lease_token,null);
+}));
 test('AI attachment cannot silently restore a creator removed from the project',()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project),c=await creator(ctx);
  const link=await operate(ctx.db,ctx.admin,'link.save',{creator_id:c.id,project_id:ctx.project.id,quote:'950',note:'Preserve history'});

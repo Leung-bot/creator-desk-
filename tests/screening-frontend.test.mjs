@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createScreeningUI, screeningForm, screeningResults } from '../public/crm-screening.mjs';
+import { agentCollaboration } from '../public/agent-collaboration.mjs';
+import { installAgentDom } from './helpers/agent-dom.mjs';
 const defer = () => {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -154,8 +156,9 @@ test('results explain code-only provider errors without requiring stored error p
     ['MODEL_RATE_LIMIT', '模型服务请求过于频繁，任务已暂停'],
   ]) {
     const html = screeningResults(base({candidates:[{id:'c',stage:'failed',body:{errorCode,failedStage:'collect'}}]}));
-    // A result card and the collaboration view must both explain collection-stage errors.
-    assert.ok(html.split(message).length >= 3);
+    // Errors remain readable in the result card and in the separately opened drawer.
+    assert.ok(html.includes(message));
+    assert.ok(agentCollaboration(base({candidates:[{id:'c',stage:'failed',body:{errorCode,failedStage:'collect'}}]})).includes(message));
   }
   const html = screeningResults(base({candidates:[{id:'c',stage:'failed',body:{errorCode:'<script>unknown</script>',failedStage:'collect'}}]}));
   assert.match(html, /&lt;script&gt;unknown/);
@@ -580,7 +583,7 @@ test('demo ignores form and unknown usage remains unknown; unprocessed never bec
   assert.equal(input.mode, 'demo');
   assert.equal(input.input_text.split('\n').length, 3);
   assert.match(input.brief_override, /虚构/);
-  assert.match(h.root.innerHTML, /合成脚本示例，未调用模型或YouTube，不能入库/);
+  assert.match(h.root.innerHTML, /合成脚本示例，未调用模型或\s*YouTube，不能入库/);
   const result = screeningResults(base({
     candidates: [{
       id: 'c',
@@ -594,8 +597,9 @@ test('demo ignores form and unknown usage remains unknown; unprocessed never bec
     }
   }));
   assert.match(result, /总 tokens 未知/);
-  assert.match(result, /处理阶段：未处理/);
-  assert.match(result, /模型判断：尚无判断/);
+  assert.match(result, /当前阶段：读取公开资料/);
+  assert.match(result, /尚未形成完整匹配理由/);
+  assert.doesNotMatch(result, /data-result-group="not_fit"/);
   h.ui.leave();
 });
 test('planner confirmation is scoped to selected run and consumed after attempt',async()=>{let run=base({status:'paused',settings:{plan_error:'MODEL_OUTCOME_UNKNOWN'}});const h=harness(a=>a==='screening.resume'?(run={...run,status:'needs_plan'}):run);await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');check(h,'planner');await h.click('select','r2');await h.click('plan');assert.equal(h.calls.filter(([a])=>a==='screening.plan').length,0);check(h,'planner');await h.click('plan');assert.equal(h.calls.filter(([a])=>a==='screening.plan').length,1);await h.click('plan');assert.equal(h.calls.filter(([a])=>a==='screening.plan').length,1);h.ui.leave();});
@@ -605,6 +609,126 @@ test('leaving during planner resume prevents second paid plan request',async()=>
 test('candidate pages retain cursor through sequential advance and expose stored event fields',async()=>{const h=harness((a,v)=>base({offset:v?.offset||0,nextOffset:(v?.offset||0)<50?50:null,events:[{id:'event',kind:'model',role:'reviewer',created_at:'2026-01-01',summary:{action:'revise_assessment',model:'safe-model',tool:'recent_uploads',reason:'review reason'}}],status:a==='screening.advance'?'batch_complete':'running'}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('next');await h.click('continue');await new Promise(r=>setTimeout(r,175));assert.equal(h.calls.find(([a])=>a==='screening.advance')[1].offset,50);assert.match(h.root.innerHTML,/safe-model/);assert.match(h.root.innerHTML,/revise_assessment/);assert.match(h.root.innerHTML,/recent_uploads/);h.ui.leave();});
 test('switching runs while advance is pending drops its response and does not continue automatically',async()=>{const pending=defer();const h=harness((a,v)=>a==='screening.advance'?pending.promise:base({id:v?.run_id||'r1',candidates:[{id:'c',stage:'human',body:{channel:{title:v?.run_id||'r1'}}}]}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('continue');await new Promise(r=>setTimeout(r,175));await h.click('select','r2');pending.resolve(base({status:'paused',candidates:[{id:'old',stage:'failed',body:{channel:{title:'OLD RESPONSE'}}}]}));await new Promise(r=>setTimeout(r,175));assert.ok(!h.root.innerHTML.includes('OLD RESPONSE'));assert.match(h.root.innerHTML,/r2/);assert.equal(h.calls.filter(([a])=>a==='screening.advance').length,1);h.ui.leave();});
 test('safe evidence rejects YouTube redirect endpoints and credentials while preserving exact escaped citations',async()=>{const c=humanCandidate();c.body.evidence={docs:[{id:'bad',url:'https://youtube.com/redirect?q=javascript:alert(1)',text:'<script>source</script>'},{id:'cred',url:'https://user:pass@youtube.com/watch?v=abcdefghijk',text:'secret'},{id:'good',url:'https://youtube.com/watch?v=abcdefghijk',text:'quoted <title>'}]};c.body.assessment.evidence=[{source_id:'good',quote:'quoted <title>'}];const detail={innerHTML:''};const h=harness(()=>base({candidates:[c],candidateEvents:[]}));await h.ui.open('p1');h.ui.afterRender();await h.click('select','r1');await h.click('evidence','c1',{'[data-screening-detail="c1"]':detail});assert.ok(!detail.innerHTML.includes('href="https://youtube.com/redirect'));assert.ok(!detail.innerHTML.includes('href="https://user:pass'));assert.match(detail.innerHTML,/quoted &lt;title&gt;/);assert.match(detail.innerHTML,/href="https:\/\/youtube.com\/watch/);h.ui.leave();});
+
+test('task drawer is available before any candidates and opening it does not execute a provider step', async () => {
+  const h = harness(() => base({sourceType:'discover',status:'discovering',total:0,candidates:[],discovery:{phase:'search',queries:[],searchCalls:{reserved:0,limit:5,completed:0,unknown:0,remaining:5}},events:[{id:'plan-event',role:'planner',kind:'model',candidate_id:null,summary:{model:'actual-reported'}}]}));
+  const dom = installAgentDom(document);
+  try {
+    await h.ui.open('p1'); await h.click('select','r1'); await h.click('agent_task');
+    assert.match(h.root.innerHTML,/data-screening-action="agent_task"/);
+    assert.match(dom.current.content.innerHTML,/actual-reported/); assert.match(dom.current.content.innerHTML,/搜索已预约 0 \/ 5/);
+    assert.equal(h.calls.filter(([a])=>a==='screening.get').length,1);
+    assert.equal(h.calls.filter(([a])=>['screening.plan','screening.advance'].includes(a)).length,0);
+    assert.doesNotMatch(h.root.innerHTML,/class="agent-candidate"/);
+  } finally {h.ui.leave();}
+});
+
+test('candidate drawer reads by candidate ID and uses the dedicated off-page event history', async () => {
+  const c=humanCandidate();let gets=0;
+  const h=harness(()=>++gets===1?base({candidates:[c]}):base({version:2,candidates:[{id:'other',stage:'collect',body:{}}],candidate:c,candidateEvents:[{id:'historic',candidate_id:'c1',role:'reviewer',kind:'model',summary:{model:'dedicated-history-model'}}]}));
+  const dom=installAgentDom(document);
+  try{
+    await h.ui.open('p1');await h.click('select','r1');await h.click('agent_candidate','c1');
+    assert.equal(h.calls.at(-1)[1].candidate_id,'c1');
+    assert.match(dom.current.content.innerHTML,/dedicated-history-model/);
+    assert.match(dom.current.content.innerHTML,/data-agent-candidate="c1"/);
+    assert.doesNotMatch(dom.current.content.innerHTML,/data-agent-candidate="other"/);
+    assert.match(h.root.innerHTML,/正在复核的达人（当前页之外）/);
+  }finally{h.ui.leave();}
+});
+
+test('Escape closes the drawer and restores the same candidate opener after workspace repaint', async () => {
+  const c=humanCandidate(),h=harness(()=>base({candidates:[c],candidate:c})),dom=installAgentDom(document);
+  const opener=dom.node({screeningAction:'agent_candidate',candidate:'c1'});
+  try{
+    await h.ui.open('p1');await h.click('select','r1');
+    await h.click('agent_candidate','c1',{'[data-screening-action="agent_candidate"][data-candidate="c1"]':opener});
+    assert.equal(document.activeElement,dom.current.closeButton);
+    dom.current.oncancel({preventDefault(){}});
+    assert.equal(dom.current,undefined);assert.equal(document.activeElement,opener);
+  }finally{h.ui.leave();}
+});
+
+test('leaving closes the drawer and a late detail response cannot overwrite the new task', async () => {
+  const pending=defer();
+  const h=harness((a,v)=>v?.candidate_id==='c1'?pending.promise:base({id:v?.run_id??'r1',candidates:[humanCandidate()]}));
+  const dom=installAgentDom(document);
+  try{
+    await h.ui.open('p1');await h.click('select','r1');const request=h.click('agent_candidate','c1');
+    await tick();assert.equal(dom.current.open,true);await h.ui.open('p2');assert.equal(dom.current,undefined);
+    await h.click('select','r2');await h.click('agent_task');
+    const current=dom.current;
+    pending.resolve(base({candidate:humanCandidate({body:{channel:{title:'LATE_OLD_TITLE'}}})}));await request;
+    assert.equal(dom.current,current);assert.doesNotMatch(dom.current.content.innerHTML,/LATE_OLD_TITLE/);
+    assert.doesNotMatch(h.root.innerHTML,/LATE_OLD_TITLE/);
+    assert.equal(h.calls.filter(([a])=>a==='screening.advance').length,0);
+  }finally{h.ui.leave();}
+});
+
+test('automatic steps update the open drawer while retaining its scroll and close focus', async () => {
+  const c=humanCandidate({stage:'research'});let advanced=false;
+  const h=harness((a)=>{
+    if(a==='screening.advance')advanced=true;
+    const row=advanced?humanCandidate({version:5,body:{...c.body,research:{notes:['UPDATED_RESEARCH_NOTE'],missing:[]}}}):c;
+    return base({status:advanced?'batch_complete':'running',version:advanced?2:1,candidates:[row],candidate:row,candidateEvents:advanced?[{id:'done',candidate_id:'c1',role:'researcher',kind:'model',summary:{model:'executed-model'}}]:[]});
+  });
+  const dom=installAgentDom(document);
+  try{
+    await h.ui.open('p1');await h.click('select','r1');await h.click('continue');await h.click('agent_candidate','c1');
+    const modal=dom.current;modal.scroll.scrollTop=88;
+    await new Promise(resolve=>setTimeout(resolve,180));
+    assert.equal(dom.current,modal);assert.equal(modal.scroll.scrollTop,88);assert.equal(document.activeElement,modal.closeButton);
+    assert.match(modal.content.innerHTML,/UPDATED_RESEARCH_NOTE/);assert.match(modal.content.innerHTML,/executed-model/);
+    assert.equal(h.calls.filter(([a])=>a==='screening.advance').length,1);
+  }finally{h.ui.leave();}
+});
+
+test('an older drawer read cannot roll back a candidate updated by an automatic step', async () => {
+  const pending=defer(),c=humanCandidate({stage:'research'});
+  const h=harness((a,v)=>{
+    if(a==='screening.advance')return base({version:2,status:'batch_complete',candidates:[humanCandidate({version:6,body:{...c.body,assessment:{verdict:'consider',reason:'NEW_CONFIRMED_OUTPUT'}}})]});
+    if(v?.candidate_id)return pending.promise;
+    return base({candidates:[c]});
+  });
+  const dom=installAgentDom(document);
+  try{
+    await h.ui.open('p1');await h.click('select','r1');await h.click('continue');const opening=h.click('agent_candidate','c1');
+    await new Promise(resolve=>setTimeout(resolve,180));
+    pending.resolve(base({version:1,candidates:[c],candidate:humanCandidate({version:4,body:{...c.body,assessment:{verdict:'not_fit',reason:'STALE_OUTPUT'}}})}));
+    await opening;
+    assert.match(dom.current.content.innerHTML,/NEW_CONFIRMED_OUTPUT/);assert.doesNotMatch(dom.current.content.innerHTML,/STALE_OUTPUT/);
+  }finally{h.ui.leave();}
+});
+
+test('compact confirmation focuses the note, Escape preserves the draft and returns focus to its opener', async () => {
+  const c=humanCandidate(),h=harness(()=>base({candidates:[c],candidate:c})),dom=installAgentDom(document);
+  const input=dom.node(),opener=dom.node({screeningAction:'prepare_attach',candidate:'c1'}),slot={innerHTML:''};
+  const fields={'[data-screening-note="c1"]':input,'[data-screening-action="prepare_attach"][data-candidate="c1"]':opener,'[data-screening-confirm="c1"]':slot};
+  try{
+    await h.ui.open('p1');await h.click('select','r1');await h.click('prepare_attach','c1',fields);
+    assert.equal(document.activeElement,input);note(h,'c1','KEEP_CONFIRMATION_DRAFT');
+    let prevented=false;h.root.onkeydown({key:'Escape',preventDefault(){prevented=true;}});
+    assert.equal(prevented,true);assert.equal(document.activeElement,opener);
+    await h.click('prepare_attach','c1',fields);assert.match(slot.innerHTML,/KEEP_CONFIRMATION_DRAFT/);
+    assert.equal(h.calls.filter(([a])=>a==='screening.attach').length,0);
+  }finally{h.ui.leave();}
+});
+
+test('read-only users can inspect the collaboration drawer and failed reads hide unverified detail', async () => {
+  for(const scenario of ['viewer','missing']){
+    const h=harness((a,v)=>{
+      if(scenario==='missing'&&v?.candidate_id)throw Object.assign(Error('记录已不可用'),{code:'NOT_FOUND'});
+      return base({candidates:[humanCandidate({body:{channel:{title:'UNVERIFIED_DETAIL'}}})],candidate:humanCandidate()});
+    },{id:'u',role:scenario==='viewer'?'viewer':'admin'});
+    const dom=installAgentDom(document);
+    try{
+      await h.ui.open('p1');await h.click('select','r1');await h.click('agent_candidate','c1');
+      assert.equal(dom.current.open,true);
+      if(scenario==='missing'){assert.match(dom.current.content.innerHTML,/记录已不可用/);assert.doesNotMatch(dom.current.content.innerHTML,/UNVERIFIED_DETAIL/);}
+      assert.equal(h.calls.filter(([a])=>!['screening.get','screening.status','screening.list'].includes(a)).length,0);
+    }finally{h.ui.leave();}
+  }
+});
 
 function editCriteria(h, product) {
   const form = {

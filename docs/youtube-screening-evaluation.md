@@ -1,12 +1,16 @@
 # YouTube 筛选评估（样本优先）
 
-当前选择：**SAMPLE-FIRST**。自动化验证使用合成频道、合成队列和注入的假模型/假 YouTube 响应；**REAL UNTESTED：尚未验证真实 API 连通性、真实筛选质量或效率收益**。演示仍是固定多角色脚本，不能作为真实基线。此文不报告真实准确率、时间节省、ROI 或效果提升。截至 2026-11-05，287 项自动化测试通过（含发布清理脚本 5 项文件系统测试）。构建与部署结果以[交付记录](superpowers/progress/2026-11-04-youtube-screening.md)为准。桌面及 360px 视觉检查尚未完成。
+更新：2026-11-24。本轮仍采用 **SAMPLE-FIRST / REAL UNTESTED（本轮）**：自动化与浏览器使用合成频道、队列和假供应商响应，尚未开展本轮真实连通或人工质量试点。演示是固定多角色脚本，不能作为真实基线。本文不报告真实准确率、时间节省、ROI 或效果提升。最新界面、恢复、预算和临时构建结果见 [本阶段进度](superpowers/progress/2026-11-20-discovery.md)。
 
-本地 HTTP 与实际 Miniflare D1 已验证合成样例推进到 3 个待人工处理候选，以及本地合成 live fixture 的 CRM 连接与重放；不属于真实 API/模型验证。当前没有 YouTube key，DeepSeek 尚未配置。默认请求配置名 `deepseek-flash` 不代表实测基准。
+历史：2026-11-05 的 287 项测试及本地 HTTP / Miniflare D1 验证了三个合成候选和本地 live fixture 的连接/重放，当时真实服务未配置、视觉验收未完成。旧[交付记录](superpowers/progress/2026-11-04-youtube-screening.md)保留；不据此断言现在是否有密钥。默认请求配置名 `deepseek-flash` 不代表实测基准。
 
 先按 [运行指南](youtube-screening-setup.md) 初始化并查看「查看合成流程样例」；产品边界见 [README](../README.md)，设计取舍见 [项目设计与验证](youtube-screening-design-and-validation.md)。样例不能入库，也不能用作 single/multi 真实效果对照。
 
 ## 本地标注与计算
+
+主动找人需要分开评价召回与深筛。记录 Brief、人工确认后的 Rubric / 搜索方案、每次预约及未知/失败/采用部分结果、去重与排除数量，再评价已入队候选。深筛上限默认 20、范围 1—50，不是合格人数目标；最多 5 次搜索预算不会因改词或恢复重置。搜索返回排名、入队数量和四类建议分布，都不能替代真实合作效果。
+
+人工标注必须保留来源：检索命中只是线索，内容判断需回到原文。任务和候选抽屉各显示最多 100 条事件，较早记录可能缺失；不能把显示窗口逐条相加当成任务总用量。任务用量汇总与未返回调用需单独核对，未知仍保留未知。
 
 先独立阅读相同的产品简报、已确认标准和原始频道快照，再作人工判断，之后才展示 AI 输出，避免被建议影响。人工需标注 `human`（priority / consider / not_fit / insufficient 或 null），另存 `predicted`、理由是否认可（`reason_accepted`）、`unsupported`（是否有无依据主张，boolean 或 null）、未知项 `unknowns`。人工判断也是参考标签，不等同于客观真值。
 
@@ -35,7 +39,7 @@ node scripts/evaluate-screening.mjs --help
 
 ## 管理员 API：同一初始快照对比
 
-沿用现有 `/api/crm` 的身份认证及 action/input 请求封装（下方是 action 和 input 对象示例）。没有新增 GUI 菜单。普通任务默认 multi；只有当前管理员能创建/操作 single 或比较任务，数据库写入、初始化及模型预留会再次核对当前角色。live 仍需有效 YouTube/模型配置；本地计算器和现有 demo 不依赖这些配置。当前未配置真实 key，不要把示例调用直接用于真实 API。
+沿用现有 `/api/crm` 的身份认证及 action/input 请求封装（下方是 action 和 input 对象示例）。没有新增对照实验 GUI 菜单。普通任务默认 multi；只有当前管理员能创建/操作 single 或比较任务，数据库写入、初始化及模型预留会再次核对当前角色。live 需有效服务端配置；本地计算器和 demo 不依赖这些配置。示例不代表已验证真实 API，执行前应确认配置与真实测试安排。
 
 ```json
 {"action":"screening.create","input":{"project_id":"PROJECT","request_id":"unique-single-request","mode":"live","input_text":"https://youtube.com/channel/UC…","evaluation_variant":"single"}}
@@ -56,6 +60,8 @@ single 使用普通 collect 的同一资料与 facts，然后 analyst → human�
 目标初态 needs_confirmation（并发显式暂停则保持 paused）、rubric_confirmed=false。使用返回的同一 rubric 及最新 version 调用 `screening.confirm_brief`；对象键顺序可不同，标准内容必须与继承值相同。修改标准应另建普通任务，不能冒充受控对比。确认后逐步调用 `screening.advance`。collect 使用缓存初始资料，不发 YouTube 请求，且遵守原到期时间。当前请求模型配置须与来源一致，否则 EVALUATION_MODEL_MISMATCH。
 
 multi 后续 researcher 可调用额外工具获取资料；将新增证据、工具调用、额外模型请求和时间分别记录。只能说两者**初始输入相同**，扩展后不能声称整个过程输入相同。safe provider 模型标识和事件时间照常记录；相同请求模型名不保证供应商底层权重一致。public get 不返回凭据、租约 token 或原始模型消息。
+
+discover 来源的对照继续复制固定初始快照，目标任务走 manual，不重新搜索。不能把不同检索批次找到的不同达人直接当作 single/multi 的受控效果对照。协作抽屉会将对照跳过的角色明确标出，不冒充执行了研究或审查。
 
 ## 真实验证的下一步（尚未执行）
 

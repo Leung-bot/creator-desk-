@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executeRole, recentUploadsTool, buildRoleInput } from '../lib/screening/agents.mjs';
-import { ResearchResult, ScreeningError } from '../lib/screening/contracts.mjs';
-import { ROLE_PROMPTS } from '../lib/screening/prompts.mjs';
+import { DiscoveryPlan, ResearchResult, ScreeningError } from '../lib/screening/contracts.mjs';
+import { DISCOVERY_OUTPUT_EXAMPLE, DISCOVERY_PLANNER_PROMPT, DISCOVERY_PROMPT_VERSION, ROLE_PROMPTS } from '../lib/screening/prompts.mjs';
 
 const result = { notes: ['Public evidence'], missing: ['Audience geography'] };
 const finalMessage = (value = result) => ({ role: 'assistant', content: JSON.stringify(value) });
@@ -200,4 +200,40 @@ test('incomplete generation records usage before rejection and never invokes its
   assert.equal(calls,1);assert.deepEqual(f.reservations,[1]);assert.deepEqual(f.runs,[]);
   assert.deepEqual(f.events,[{kind:'model',role:'researcher',model:'version',usage:{total_tokens:19},finishReason}]);
  }
+});
+
+test('discovery planner returns its pinned envelope in one reserved call without search tools',async()=>{
+ const input={brief:'便携音箱，想做露营测评；未指定市场。'};
+ const f=fixture([finalMessage(DISCOVERY_OUTPUT_EXAMPLE)],{role:'planner',plannerVariant:'discover',input,tools:{}});
+ const result=await f.execute();
+ assert.deepEqual(result,DiscoveryPlan.parse(DISCOVERY_OUTPUT_EXAMPLE));
+ assert.equal(f.calls.length,1);assert.deepEqual(f.reservations,[1]);assert.deepEqual(f.runs,[]);assert.deepEqual(f.calls[0].definitions,[]);
+ assert.ok(f.calls[0].messages[0].content.includes(DISCOVERY_PLANNER_PROMPT));
+ assert.deepEqual(JSON.parse(f.calls[0].messages[1].content),input);
+ assert.equal(f.events[0].role,'planner');assert.equal(f.events[0].prompt_version,DISCOVERY_PROMPT_VERSION);
+ // An incompatible caller schema cannot turn the discover branch into a different output.
+ const bad=fixture([finalMessage(result.rubric)],{role:'planner',plannerVariant:'discover',schema:ResearchResult,tools:{}});
+ await assert.rejects(bad.execute(),errorCode('MODEL_SCHEMA'));assert.equal(bad.calls.length,1);
+});
+
+test('only planner accepts discovery, and neither configured nor generated search tools execute',async()=>{
+ for(const [role,plannerVariant] of [['planner','auto'],['researcher','discover'],['analyst','discover'],['reviewer','discover']]){
+  const f=fixture([finalMessage()],{role,plannerVariant});await assert.rejects(f.execute(),errorCode('ROLE_VARIANT_NOT_ALLOWED'));assert.deepEqual(f.reservations,[]);assert.equal(f.calls.length,0);
+ }
+ const configured=fixture([finalMessage(DISCOVERY_OUTPUT_EXAMPLE)],{role:'planner',plannerVariant:'discover'});
+ await assert.rejects(configured.execute(),errorCode('TOOL_NOT_ALLOWED'));assert.equal(configured.calls.length,0);
+ for(const tools of [null,[],42]){
+  const bad=fixture([],{role:'planner',plannerVariant:'discover',tools});await assert.rejects(bad.execute(),errorCode('TOOL_NOT_ALLOWED'));assert.equal(bad.calls.length,0);
+ }
+ const requested=fixture([toolMessage(toolCall('youtube_search'))],{role:'planner',plannerVariant:'discover',tools:{}});
+ await assert.rejects(requested.execute(),errorCode('TOOL_LIMIT'));assert.deepEqual(requested.runs,[]);assert.equal(requested.calls.length,1);
+});
+
+test('discovery planner preserves known truncation usage and unknown-outcome no-replay behavior',async()=>{
+ const events=[];
+ const f=fixture([],{role:'planner',plannerVariant:'discover',tools:{},event:async e=>events.push(e),model:{call:async()=>({message:toolMessage(toolCall('youtube_search')),finishReason:'length',usage:{total_tokens:17},model:'fixture'})}});
+ await assert.rejects(f.execute(),errorCode('MODEL_OUTPUT_TRUNCATED'));assert.deepEqual(f.runs,[]);
+ assert.equal(events[0].usage.total_tokens,17);assert.equal(events[0].finishReason,'length');assert.equal(events[0].prompt_version,DISCOVERY_PROMPT_VERSION);
+ const unknown=fixture([new ScreeningError('MODEL_OUTCOME_UNKNOWN','结果未知')],{role:'planner',plannerVariant:'discover',tools:{}});
+ await assert.rejects(unknown.execute(),errorCode('MODEL_OUTCOME_UNKNOWN'));assert.equal(unknown.calls.length,1);
 });

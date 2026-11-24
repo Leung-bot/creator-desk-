@@ -41,3 +41,11 @@ test('new adapter statuses stay distinct while returned task snapshots remain HT
  const response=await handler(async()=>({status:'paused',candidates:[{stage:'failed',body:{errorCode:'MODEL_RATE_LIMIT'}}]}))(post('{}'));
  assert.equal(response.status,200);assert.equal((await response.json()).status,'paused');
 });
+
+test('discovery mutations remain POST-only and discovery checkpoints return ordinary private JSON',async()=>{
+ let calls=0;const handle=handler(async()=>{calls++;return {sourceType:'discover',status:'discovering',discovery:{searchCalls:{reserved:1,remaining:4}}};});
+ for(const action of ['screening.confirm_discovery','screening.resolve_discovery'])assert.equal((await handle(new Request('https://desk.example/api/crm?action='+action))).status,404);
+ assert.equal(calls,0);
+ const response=await handle(post(JSON.stringify({action:'screening.confirm_discovery',input:{run_id:'task'}})));
+ assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.equal((await response.json()).discovery.searchCalls.remaining,4);assert.equal(calls,1);
+});

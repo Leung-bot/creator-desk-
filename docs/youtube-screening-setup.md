@@ -1,6 +1,6 @@
 # YouTube 初筛：本地运行与交付
 
-本指南面向首次接手 CreatorDesk 的开发者。2026-11-05 采用 SAMPLE-FIRST：先运行合成样例，不需要真实凭据。尚未进行真实 YouTube/模型试点，合成结果不能用作质量或效率证明。功能和限制见 [README](../README.md)，评估见 [评估说明](youtube-screening-evaluation.md)。
+本指南面向首次接手 CreatorDesk 的开发者，更新于 2026-11-24。默认入口为“AI 达人发现与筛选”，支持 Brief 主动找人与已有名单导入。没有真实凭据时先运行固定合成样例。本轮仅使用合成供应商和独立测试库验收，没有验证真实 API 或模型质量。功能见 [README](../README.md)，评估见 [评估说明](youtube-screening-evaluation.md)。
 
 ## 1. 准备环境
 
@@ -38,15 +38,15 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 npm run dev -- --hostname 127.0.0.1 --port 5173
 ```
 
-打开 [本地登录与初筛项目](http://127.0.0.1:5173/signin-with-chatgpt?return_to=%2Fworkspace.html%23screening%2Flocal-screening-preview)。portable 开发配置仅对 loopback 请求提供模拟身份 `local_seedy`（`seedy@sites.test`）；模拟登录不包含在生产构建中。托管环境继续使用原有 ChatGPT 登录与成员权限。
+打开 [本地登录与发现入口](http://127.0.0.1:5173/signin-with-chatgpt?return_to=%2Fworkspace.html%23discovery%2Flocal-screening-preview)。portable 开发配置仅对 loopback 请求提供模拟身份 `local_seedy`（`seedy@sites.test`）；模拟登录不包含在生产构建中。托管环境继续使用原有 ChatGPT 登录与成员权限。旧 `#screening/<projectId>` 仍进入手动导入模式。
 
-进入项目「YouTube 初筛」，点击 **「查看合成流程样例」**。按页面提示确认标准和推进步骤，查看三个固定合成频道的角色记录、来源、结论及待人工处理状态。样例不发 YouTube/模型请求，不能入库。若打开别的项目，可从现有项目列表进入同名合成项目「YouTube 初筛 · 本地验收」。
+在发现入口选择种子项目“YouTube 初筛 · 本地验收”，展开“连接状态与处理范围”，点击 **“查看合成流程样例”**。确认标准后逐步查看三个固定合成频道。任务的“查看协作记录”和达人卡片的“查看角色交接”会打开抽屉，显示保存的脚本结果与事件。样例不发 YouTube/模型请求，不能入库；它展示手动导入后的固定角色流程，不模拟实际主动召回。
 
 后续启动只需 dev 和登录；数据库状态会保留。停止后重新打开任务需手动继续，页面不在时不会持续启动新工作。避免同时启动多个开发服务；端口占用时先检查已有进程。
 
 ## 4. 可选的真实配置
 
-当前没有配置可用的真实 YouTube/DeepSeek 凭据，默认演示选择是合成样例。只有准备好真实测试安排后，才在本地根目录忽略提交的 `.dev.vars` 中设置以下服务端变量，填入本人有权使用的值：
+真实配置以运行环境为准；本轮没有读取、修改或验证实际密钥。准备真实测试时，在本地根目录忽略提交的 `.dev.vars` 中设置以下服务端变量，填入本人有权使用的值：
 
 ```dotenv
 YOUTUBE_API_KEY=
@@ -56,7 +56,13 @@ DEEPSEEK_MODEL=deepseek-flash
 
 不要把实际值写进文档、聊天、测试、前端或版本库。修改后重启 dev。`deepseek-flash` 只是默认请求配置名，真实连通性和供应商返回版本需实测记录。缺失配置不会使合成样例变成真实分析。
 
-真实模式从项目简报与频道链接/@handle 开始，先人工确认 planner 标准，再逐批处理。输入最多 1000 行，每批 20 个；初次公开视频资料最多 10 条，researcher 可扩展至 20 条。先按 [评估计划](youtube-screening-evaluation.md) 做 5 个真实连通检查，再开展 20 个频道人工试点；目前均未执行。
+主动找人模式只填 Brief 与深筛人数上限（默认 20，范围 1—50）。先编辑确认标准与搜索方案，确认前 YouTube 搜索为 0；确认后逐步搜索、核验、入队。目标人数不承诺合格人数，任务最多预约 5 次搜索，跨失败、重试和修订累计。
+
+手动模式输入频道链接/@handle，最多 1000 行。两种模式均每批最多开放 20 人；初次公开视频资料最多 10 条，researcher 可扩展至 20 条。正常规划运行一次，失败重试计入已有上限。先按 [评估计划](youtube-screening-evaluation.md) 做少量真实连通检查和独立人工试点；本轮未执行。连接状态只表示配置存在，不等于已验证连通。
+
+推荐顺序在全任务范围排序后分页；列表变化时回到第一页并提示，复核内容按达人 ID 保留。卡片内确认加入项目仍需说明、缺口勾选和必要的多档案选择。已存在档案提供导航，不自动转移负责人；“本轮跳过”不会设置团队拒联。
+
+打开协作抽屉后，Tab / Shift+Tab 留在抽屉内，Esc 关闭并返回原入口；自动更新保留滚动位置。关闭抽屉不暂停处理，离开工作台停止新请求。抽屉“刷新记录”只读已保存状态，不执行模型或搜索；任务与候选记录各有最多 100 条窗口，不能把窗口内事件总数当作整个任务成本。
 
 生产密钥应通过 Sites 原生运行时环境密钥机制设置，不从本地 `.dev.vars` 或根目录配置打包。保留原站身份、所有者、DB 绑定和访问权限。
 
@@ -64,6 +70,7 @@ DEEPSEEK_MODEL=deepseek-flash
 
 - 离开或关闭页面后停止启动新步骤；重新打开同一任务后手动继续。不要将它当作后台长任务服务。
 - 供应商请求可能已付费但结果未知时，先查看记录，再明确确认重试。重试占预算，不能把缺失用量或费用填成 0。
+- 搜索零结果时保留已确认 Rubric，只在剩余预算内改搜索词；配额或未知中断需手动选择重试、跳过、停止搜索再核验，或只采用已核验部分。未知搜索重试必须明确同意并占用新预约。
 - 模型最大预留是每候选 12 次、一批 242 次（含 planner 2 次），并非承诺每个频道消耗固定次数。
 - 证据 TTL 为 7 天，按页面/候选访问惰性处理；不能承诺后台准时删除或保留过期证据用于新分析。
 - 管理员受控对比若报 `COMPARISON_NOT_READY`，需按 [评估说明](youtube-screening-evaluation.md) 用相同参数和 request_id 重试 compare 初始化，再恢复；不能新建不同输入冒充同一对照。
@@ -79,7 +86,9 @@ node --test tests/screening-release.test.mjs
 node --test tests/*.test.mjs
 ```
 
-截至 2026-11-05，287 项自动化测试通过（含清理脚本 5 项文件系统测试）。本地 HTTP+实际 Miniflare D1 的合成流程及本地 live fixture 连接/重放已验证；这不包含真实 API 或模型。桌面与 360px 视觉检查未完成。构建与部署结果以[交付记录](superpowers/progress/2026-11-04-youtube-screening.md)为准。
+当前主动找人与工作台改造的测试、临时副本构建及桌面/360px 验收见 [本阶段进度](superpowers/progress/2026-11-20-discovery.md)。临时副本不复制凭据、业务库或已有运行状态，只复用已安装依赖；主目录 dist 保留。
+
+历史记录：2026-11-05 通过 287 项测试（含清理脚本 5 项）；本地 HTTP+Miniflare D1 的合成流程及本地 live fixture 连接/重放已验证，当时视觉验收尚未完成。这不是当前版本或真实 API 的验证结论。原[交付记录](superpowers/progress/2026-11-04-youtube-screening.md)保留。
 
 发布负责人按以下顺序执行，不得并发写 dist：
 

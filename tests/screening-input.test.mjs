@@ -68,7 +68,7 @@ test('exports shared screening contracts with stable values', () => {
   assert.equal(error.name, 'ScreeningError');
   assert.equal(error.code, 'bad_input');
   assert.equal(error.status, 422);
-  assert.deepEqual(RUN_STATES, ['initializing','needs_plan','needs_confirmation','running','paused','batch_complete','complete','config_required']);
+  assert.deepEqual(RUN_STATES, ['initializing','needs_plan','needs_confirmation','running','paused','batch_complete','complete','config_required','discovering']);
   assert.deepEqual(CANDIDATE_STAGES, ['collect','research','analyze','review','human','invalid','duplicate','expired','failed','unknown_outcome','attached']);
   assert.deepEqual(VERDICTS, ['priority','consider','not_fit','insufficient']);
   assert.deepEqual(REVIEW_ACTIONS, ['ready_for_human','request_evidence','revise_assessment']);

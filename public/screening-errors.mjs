@@ -8,6 +8,14 @@ const messages = Object.freeze({
   MODEL_AUTH_ERROR: '模型服务鉴权失败，请检查服务端密钥和访问权限',
   MODEL_INVALID_INPUT: '模型消息或工具参数格式无效',
   MODEL_RATE_LIMIT: '模型服务请求过于频繁，任务已暂停',
+  YOUTUBE_QUOTA: 'YouTube 当前配额不足，已保留进度，请选择稍后重试或采用已核验结果',
+  YOUTUBE_UNAVAILABLE: 'YouTube 请求未完成，搜索结果可能未知，请先核对恢复选项',
+  SEARCH_BUDGET: '本任务搜索预算不足，请减少剩余搜索词或采用已核验结果',
+  DISCOVERY_ACTION_REQUIRED: '请先决定如何处理未完成的召回',
+  DISCOVERY_OUTCOME_UNKNOWN: '上次搜索结果未知，重试需明确确认并占用新的搜索次数',
+  DISCOVERY_INVALID_RESULT: '召回资料未通过校验',
+  CRM_IDENTITY_LIMIT: '团队身份资料超出本次核对范围，请联系管理员处理',
+  CRM_IDENTITY_UNAVAILABLE: '暂时无法核对团队档案，请刷新后重试',
 });
 
 export function screeningErrorMessage(code, fallback = '') {

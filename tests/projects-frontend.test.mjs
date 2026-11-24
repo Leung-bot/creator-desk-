@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { projectRows,projectMetrics,renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs } from '../public/crm-projects.mjs';
+import { createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash } from '../public/discovery-workspace.mjs';
 function state(){return {me:{id:'me',name:'Me',role:'admin'},members:[{id:'me',name:'Me',role:'admin',active:1},{id:'other',name:'Other',role:'member',active:1}],
   projects:[{id:'pa',name:'Campaign A',brief:'Brief A',owner_id:'me',status:'进行中'},{id:'pb',name:'Campaign B',brief:'Private B brief',owner_id:'other'}],
   creators:[{id:'c',name:'Shared creator',platform:'YouTube',handle:'shared',country:'US',owner_id:'other',email:'public@example.test',note:'Shared note'}, {id:'dnc',name:'Do not contact',platform:'YouTube',handle:'blocked',owner_id:'me',do_not_contact:1}],
@@ -10,23 +11,42 @@ function state(){return {me:{id:'me',name:'Me',role:'admin'},members:[{id:'me',n
     {id:'lb',creator_id:'c',project_id:'pb',owner_id:'me',status:'已合作',quote:'1200',currency:'USD',note:'B only note',next_followup:'2026-11-08',version:1},
     {id:'ld',creator_id:'dnc',project_id:'pa',owner_id:'me',status:'待联系',next_followup:'2026-11-01',version:1}],archivedLinks:[],serverTime:new Date().toISOString()};}
 function harness(fetchActivity=async pid=>({items:[{id:pid+'-event',creator_id:'c',project_id:pid,actor_id:'me',body:pid+' timeline',kind:'note'}],nextOffset:null})){
-  const nodes=new Map(),handlers=new Map(),windows=new Map(),requests=[],data=state();
+  const nodes=new Map(),handlers=new Map(),windows=new Map(),requests=[],screenCalls=[],data=state();
   const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},addEventListener(){},showModal(){},close(){},querySelector(){return null;},focus(){},setSelectionRange(){}});return nodes.get(selector);};
   const document={querySelector:node,addEventListener(type,fn){handlers.set(type,fn);}};
   const location={value:'#overview',get hash(){return this.value;},set hash(v){this.value=v.startsWith('#')?v:'#'+v;}};
   const context=vm.createContext({document,location,window:{addEventListener:(n,fn)=>windows.set(n,fn),matchMedia:()=>({matches:false}),scrollTo(){}},
     setTimeout:()=>1,clearTimeout(){},Date,Intl,URL,Response,
+    FormData:class{constructor(form){this.values=Object.entries(form.values??{});}*[Symbol.iterator](){yield* this.values;}},
     renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
+    createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
     createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
-    createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
-    fetch:async(url,options)=>{requests.push({url,options});const q=new URL(url,'http://local.test').searchParams;if(q.get('action')==='activities')return Response.json({items:[],nextOffset:null});if(q.get('action')==='project.activities')return Response.json(await fetchActivity(q.get('project_id'),q.get('offset')));return Response.json(data);}
+    createScreeningUI:()=>({leave(){},open:(...args)=>screenCalls.push(args),render:()=>'',afterRender(){}}),
+    fetch:async(url,options)=>{requests.push({url,options});if(options?.method==='POST'){const {action,input}=JSON.parse(options.body);if(action==='project.save'&&!input.id){const id='new-project-'+data.projects.length;data.projects.push({...input,id});return Response.json({id});}}const q=new URL(url,'http://local.test').searchParams;if(q.get('action')==='activities')return Response.json({items:[],nextOffset:null});if(q.get('action')==='project.activities')return Response.json(await fetchActivity(q.get('project_id'),q.get('offset')));return Response.json(data);}
   });
   const source=readFileSync(new URL('../public/crm.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'').replace(/\nstart\(\);\s*$/,'');
-  vm.runInContext(source+`\n globalThis.frontend={start,go,render,showProjectTab,loadProjectActivities,projectAddForm,archiveLinkForm,recordForm,setData:value=>{data=value;},get:()=>({view,selectedId,projectTab,projectActivity})};`,context);
+  vm.runInContext(source+`\n globalThis.frontend={start,go,render,showProjectTab,loadProjectActivities,projectAddForm,projectForm,archiveLinkForm,recordForm,setData:value=>{data=value;},get:()=>({view,selectedId,projectTab,projectActivity})};`,context);
   context.frontend.setData(data);
   const click=async dataset=>handlers.get('click')({target:{dataset,id:'',closest(){return this;},hasAttribute(){return false;}}});
-  return {api:context.frontend,data,node,requests,location,click,input:target=>handlers.get('input')({target}),change:target=>handlers.get('change')({target}),hashchange:()=>windows.get('hashchange')()};
+  return {api:context.frontend,data,node,requests,screenCalls,location,click,input:target=>handlers.get('input')({target}),change:target=>handlers.get('change')({target}),submit:target=>handlers.get('submit')({target,preventDefault(){}}),hashchange:()=>windows.get('hashchange')()};
 }
+test('default entry and browser navigation retain discovery source and every legacy workspace destination',async()=>{
+ const h=harness();for(const c of h.data.creators)c.updated_at='2026-11-23T00:00:00Z';h.location.hash='';await h.api.start();assert.equal(h.api.get().view,'discovery');
+ const nav=h.node('#nav').innerHTML;assert.ok(nav.indexOf('data-nav="discovery"')<nav.indexOf('data-nav="overview"'));for(const key of ['overview','creators','projects','mail','followups','settings'])assert.ok(nav.includes(`data-nav="${key}"`));
+ for(const [hash,pid,source] of [['#discovery/pa?source=manual','pa','manual'],['#discovery/pb','pb','discover'],['#discovery/pa?source=manual','pa','manual']]){
+  h.location.hash=hash;h.hashchange();assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,pid);assert.equal(h.screenCalls.at(-1)[0],pid);assert.equal(h.screenCalls.at(-1)[1].sourceType,source);assert.equal(h.screenCalls.at(-1)[1].embedded,true);
+ }
+ h.location.hash='#screening/pa';h.hashchange();assert.equal(h.api.get().view,'screening');assert.equal(h.screenCalls.at(-1)[1].sourceType,'manual');
+ h.location.hash='#overview';h.hashchange();assert.equal(h.api.get().view,'overview');
+ const broken=harness();broken.location.hash='#screening/%XX';await broken.api.start();assert.equal(broken.api.get().view,'discovery');assert.doesNotMatch(broken.node('#app').innerHTML,/先登录/);
+});
+test('creating a project from discovery returns to the selected source without leaking navigation fields to API',async()=>{
+ const h=harness();h.api.go('discovery','pa','manual');h.api.projectForm('','manual');assert.match(h.node('#modal').innerHTML,/data-return-discovery="manual"/);
+ const makeForm=extra=>({dataset:{action:'project.save',...extra},values:{name:'New synthetic project',owner_id:'me',brief:'New project brief'},querySelector:()=>({disabled:false,textContent:''})});
+ await h.submit(makeForm({returnDiscovery:'manual'}));assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,'new-project-2');assert.equal(h.screenCalls.at(-1)[1].sourceType,'manual');
+ const payload=JSON.parse(h.requests.find(r=>r.options?.method==='POST').options.body);assert.equal(payload.input.returnDiscovery,undefined);assert.equal(payload.input.sourceType,undefined);
+ await h.submit(makeForm({}));assert.equal(h.api.get().view,'project');assert.equal(h.api.get().selectedId,'new-project-3');
+});
 test('project detail back restores the original project filters and page',async()=>{
   const h=harness();h.data.links=Array.from({length:30},(_,i)=>({...h.data.links[0],id:'la-'+String(i).padStart(2,'0')}));
   await h.click({openProject:'pa'});await h.click({projectTab:'creators'});

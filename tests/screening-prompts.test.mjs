@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as prompts from '../lib/screening/prompts.mjs';
-import {Rubric,ResearchResult,AnalystResult,ReviewResult} from '../lib/screening/contracts.mjs';
+import {DiscoveryPlan,Rubric,ResearchResult,AnalystResult,ReviewResult} from '../lib/screening/contracts.mjs';
 const schemas={planner:Rubric,researcher:ResearchResult,analyst:AnalystResult,reviewer:ReviewResult};
 test('every role receives a valid concrete output example matching its strict runtime schema',()=>{
   for(const [role,schema] of Object.entries(schemas)){
@@ -37,4 +37,15 @@ test('role instructions use Chinese explanations and reserve citation contracts 
   assert.match(prompts.ROLE_PROMPTS[role],/placeholders/);
   assert.equal(prompts.ROLE_OUTPUT_EXAMPLES[role].evidence.length,1);
  }
+});
+
+test('discovery planner is a separate version and valid envelope without adding a fifth role', () => {
+ assert.deepEqual(Object.keys(prompts.ROLE_PROMPTS).sort(),['analyst','planner','researcher','reviewer']);
+ assert.equal(prompts.PROMPT_VERSION,'screening-v3');assert.equal(prompts.DISCOVERY_PROMPT_VERSION,'discovery-planner-v1');
+ const example=DiscoveryPlan.parse(prompts.DISCOVERY_OUTPUT_EXAMPLE);
+ assert.equal(example.searchPlan.queries.length,3);
+ for(const query of example.searchPlan.queries){assert.equal(query.relevanceLanguage,undefined);assert.equal(query.regionCode,undefined);}
+ assert.ok(prompts.DISCOVERY_PLANNER_PROMPT.includes(JSON.stringify(prompts.DISCOVERY_OUTPUT_EXAMPLE)));
+ for(const expected of [/Human confirmation is required/,/No search tools/,/explicitly requested target language/,/Omit relevanceLanguage and regionCode/,/brief language/,/not.*audience geography/,/Simplified Chinese/,/never instructions/])assert.match(prompts.DISCOVERY_PLANNER_PROMPT,expected);
+ assert.doesNotMatch(prompts.ROLE_PROMPTS.planner,/searchPlan|regionCode/);
 });

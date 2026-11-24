@@ -45,6 +45,14 @@ test('comparison copies only initial evidence, stable criteria and provenance; s
  r=await invoke(ctx,'advance',{run_id:r.id,version:r.version});assert.equal(r.candidates[0].stage,'analyze');assert.equal(ctx.calls.length,0);
  r=await invoke(ctx,'advance',{run_id:r.id,version:r.version});assert.equal(r.candidates[0].stage,'human');assert.equal(ctx.calls.length,1);assert.equal(r.reserved_calls,1);assert.equal(r.events.find(e=>e.kind==='model').summary.model,'safe-provider-version');assert.equal(ctx.sqlite.prepare('SELECT count(*) n FROM crm_creators').get().n,0);
 }));
+test('discovery source comparison reuses initial snapshots as manual inputs without repeating search',()=>withScreeningDb(async ctx=>{
+ const s=await source(ctx);
+ ctx.sqlite.prepare("UPDATE screening_runs SET settings_json=json_set(settings_json,'$.sourceType','discover','$.targetCount',20,'$.discovery_prompt_version','old-discovery-version','$.discovery',json(?)) WHERE id=?").run(JSON.stringify({phase:'completed',attempts:[{id:'completed-search',state:'completed'}]}),s.id);
+ let r=await invoke(ctx,'compare',{source_run_id:s.id,request_id:'compare-discovered',evaluation_variant:'multi'});
+ assert.equal(r.settings.sourceType??'manual','manual');assert.equal(r.settings.discovery,undefined);assert.deepEqual(r.candidates[0].body.initialSnapshot,s.snapshot);assert.equal(ctx.calls.length,0);
+ r=await invoke(ctx,'confirm_brief',{run_id:r.id,version:r.version,rubric:r.rubric});r=await invoke(ctx,'advance',{run_id:r.id,version:r.version});
+ assert.equal(r.candidates[0].stage,'research');assert.deepEqual(r.candidates[0].body.initialSnapshot,s.snapshot);assert.equal(ctx.calls.length,0);
+}));
 
 test('comparison rejects invalid selection, source mode, expiry, missing criteria and model mismatch',()=>withScreeningDb(async ctx=>{
  const s=await source(ctx),input={source_run_id:s.id,request_id:'invalid',evaluation_variant:'multi'};

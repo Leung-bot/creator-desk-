@@ -1,4 +1,11 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · nav: kept sidebar · signature: creator ledger and timeline · states: loading, empty, error, full · posture: restrained · v2.0.0 */
+.discovery-workspace{max-width:1120px;margin-inline:auto;min-width:0;overflow-wrap:anywhere}
+.discovery-kicker{font-size:.875rem;letter-spacing:.02em;color:var(--color-accent);margin:0 0 10px}
+.discovery-workspace>.heading{margin-bottom:24px}.discovery-workspace>.heading h1{font-size:1.875rem;line-height:1.3}
+.discovery-project-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;align-items:end;margin-bottom:20px}
+.discovery-project-picker label{display:grid;gap:8px;min-width:0;font-size:.875rem;font-weight:500}.discovery-project-picker .field-help{grid-column:1/-1;margin:0;font-size:.875rem;line-height:1.7}
+.discovery-empty{padding-block:32px}.discovery-empty h2{margin:0 0 12px}.discovery-empty p{line-height:1.8;color:var(--color-muted)}
+@media(max-width:600px){.discovery-workspace>.heading h1{font-size:1.5rem}.discovery-project-picker{grid-template-columns:minmax(0,1fr) auto;gap:12px}.discovery-project-picker>button{padding-inline:10px}}
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, project ledger and divided figures replace the repeated card layout */
 /* Hallmark · finish-review: subagent · fix · 2 findings resolved in recaptures · Floor 0 FAIL · Reflex 0 open · snapshot-based app review */
 /* Hallmark · waive 16 · CreatorDesk 保存 records and CSV exports complete asynchronously · preserve the existing communication feedback and handlers without celebration */

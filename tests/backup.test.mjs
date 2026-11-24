@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { withScreeningDb } from './helpers/d1.mjs';
 import { exportFullBackup,handleBackupRequest,BACKUP_TABLES } from '../lib/backup.mjs';
 import { operate } from '../lib/crm.mjs';
-import { createRun } from '../lib/screening/store.mjs';
+import { createRun, confirmDiscovery, claimStep, reserveSearch } from '../lib/screening/store.mjs';
 import { randomSecret,seal } from '../lib/gmail.mjs';
 function snapshotDb(ctx){return {...ctx.db,async batch(statements){ctx.sqlite.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.all());ctx.sqlite.exec('COMMIT');return result;}catch(e){ctx.sqlite.exec('ROLLBACK');throw e;}}};}
 async function mailFixture(ctx){
@@ -28,6 +28,17 @@ test('full backup keeps long AI evidence, events and all persistent rows without
   const before=ctx.sqlite.prepare('SELECT total_changes() n').get().n,result=await exportFullBackup(snapshotDb(ctx),ctx.admin,{siteId:'test'});
   assert.equal(result.tables.screening_candidates[0].body_json,body);assert.equal(result.tables.screening_runs[0].id,run.id);assert.equal(result.coverage.untruncated,true);
   assert.deepEqual(Object.keys(result.tables),BACKUP_TABLES);assert.equal(ctx.sqlite.prepare('SELECT total_changes() n').get().n,before);
+}));
+test('backup preserves zero-candidate discovery and its reserved search without changing schema or source rows',()=>withScreeningDb(async ctx=>{
+ let r=await createRun(ctx.db,ctx.actor,{project_id:ctx.project.id,request_id:crypto.randomUUID(),mode:'live',sourceType:'discover'});
+ const rubric={product:'Speaker',content_goal:'Outdoor review',target_markets:[],target_languages:[],explicit_requirements:[],unknowns:[]};
+ r=await confirmDiscovery(ctx.db,ctx.actor,{runId:r.id,version:r.version,rubric,searchPlan:{queries:[{q:'speaker review'}],rationale:'产品评测'}});
+ const lease=await claimStep(ctx.db,ctx.actor,{runId:r.id,version:r.version,kind:'discover'});
+ await reserveSearch(ctx.db,ctx.actor,{runId:r.id,leaseToken:lease.leaseToken,queryId:lease.discoveryStep.queryId});
+ const before=ctx.sqlite.prepare('SELECT * FROM screening_runs WHERE id=?').get(r.id),changes=ctx.sqlite.prepare('SELECT total_changes() n').get().n;
+ const backup=await exportFullBackup(snapshotDb(ctx),ctx.admin),saved=backup.tables.screening_runs.find(row=>row.id===r.id);
+ assert.deepEqual({...saved},{...before});assert.equal(JSON.parse(saved.settings_json).discovery.attempts[0].state,'reserved');assert.equal(backup.tables.screening_candidates.length,0);
+ assert.equal(backup.schema_migration,'0003_colorful_pixie');assert.equal(ctx.sqlite.prepare('SELECT total_changes() n').get().n,changes);
 }));
 test('backup excludes login credentials and exports readable mail only for the requesting owner',()=>withScreeningDb(async ctx=>{
   const key=await mailFixture(ctx),result=await exportFullBackup(snapshotDb(ctx),ctx.admin,{encryptionKey:key}),serialized=JSON.stringify(result);
