@@ -61,7 +61,7 @@ test('builds source documents and preserves unknown audience despite declared co
     assert.equal(evidence.audienceCountry, null);
     assert.equal(evidence.declaredCountry, 'PH');
     assert.equal(evidence.views.median, 2500);
-    assert.equal(evidence.docs.length, 6);
+    assert.equal(evidence.docs.length, 7);
     assert.deepEqual(evidence.docs[0], {
       id:'c:'+syntheticChannel.id,
       url:'https://www.youtube.com/channel/'+syntheticChannel.id,
@@ -81,7 +81,7 @@ test('includes supplied videos across mixed durations and partial missing metric
   }));
   const evidence = makeEvidence({...syntheticChannel,description:null,declaredCountry:null}, videos);
   assert.deepEqual(evidence.views, {sampleSize:2,mean:50,median:50,maxShare:1});
-  assert.equal(evidence.docs.length, 4);
+  assert.equal(evidence.docs.length, 5);
   assert.equal(evidence.docs[0].text, syntheticChannel.title+'\n');
   assert.equal(evidence.docs[2].text, videos[1].title+'\n');
   assert.equal(evidence.declaredCountry, null);
@@ -94,7 +94,7 @@ test('missing titles preserve source identity and usable quotations without inve
     const evidence = makeEvidence({id:'channel-x',title}, [
       {id:'video-x',title,description:'Original description',views:0},
     ]);
-    assert.deepEqual(evidence.docs, [
+    assert.deepEqual(evidence.docs.slice(0,2), [
       {id:'c:channel-x',url:'https://www.youtube.com/channel/channel-x',text:'\n'},
       {id:'v:video-x',url:'https://www.youtube.com/watch?v=video-x',text:'\nOriginal description'},
     ]);

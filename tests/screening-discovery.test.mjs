@@ -16,13 +16,14 @@ const channel=n=>'UC'+String(n).padStart(22,'0');
 const video=n=>String(n).padStart(11,'0');
 const gate=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};};
 function provider(options={}){
- const queries=options.searches??[[1,2],[1,3]],models=[...(options.models??[])],summaries=[...(options.summaries??[])],uploads=new Map(),calls=[];
+ const queries=options.searches??[[1,2],[1,3]],models=[...(options.models??[])],summaries=[...(options.summaries??[])],fullReads=[...(options.fullReads??[])],uploads=new Map(),calls=[];
  let searchIndex=0,summaryIndex=0,modelIndex=0;
  const fetcher=async(raw,init)=>{
   const url=new URL(raw),endpoint=url.pathname.split('/').at(-1);calls.push({endpoint,q:url.searchParams.get('q')});
   if(url.hostname==='api.deepseek.com'){
    modelIndex++;const input=JSON.parse(init.body),system=input.messages[0].content,user=JSON.parse(input.messages[1].content);
-   let output=models.length?models.shift():system.includes(DISCOVERY_PLANNER_PROMPT)?{rubric,searchPlan:plan()}:system.includes(ROLE_PROMPTS.researcher)?{notes:['公开内容包括户外音箱评测。'],missing:['受众地区']}:system.includes(ROLE_PROMPTS.analyst)?{verdict:'consider',reason:'公开内容与产品评测目标相关，受众地区需要进一步核实。',evidence:user.sources?.length?[{source_id:user.sources[0].id,quote:user.sources[0].text.slice(0,40)}]:[],missing:['受众地区']}:{action:'ready_for_human',reason:'交由人工确认合作意向。',requests:[],evidence:[]};
+   options.inspectModel?.({system,user});
+   let output=models.length?models.shift():system.includes(DISCOVERY_PLANNER_PROMPT)?{rubric:{...rubric,hard_filters:{}},searchPlan:plan()}:system.includes(ROLE_PROMPTS.researcher)?{notes:['公开内容包括户外音箱评测。'],missing:['受众地区']}:system.includes(ROLE_PROMPTS.analyst)?{verdict:'consider',reason:'公开内容与产品评测目标相关，受众地区需要进一步核实。',evidence:user.sources?.length?[{source_id:user.sources[0].id,quote:user.sources[0].text.slice(0,40)}]:[],missing:['受众地区']}:{action:'ready_for_human',reason:'交由人工确认合作意向。',requests:[],evidence:[]};
    if(output instanceof Error)throw output;
    if(output===429)return Response.json({}, {status:429});
    return Response.json({model:'synthetic-model',usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20},choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(output),reasoning_content:'PRIVATE_REASONING_DO_NOT_RETURN'}}]});
@@ -38,15 +39,16 @@ function provider(options={}){
   }
   if(endpoint==='channels'){
    const full=url.searchParams.get('part').includes('contentDetails');
+   if(full){const state=fullReads.shift();if(state==='quota')return Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403});if(state==='missing')return Response.json({items:[]});}
    if(!full){const status=summaries[summaryIndex++];if(status==='quota')return Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403});}
-   return Response.json({items:url.searchParams.get('id').split(',').map(id=>({id,snippet:{title:'Synthetic outdoor review channel',description:'Outdoor speaker reviews with battery and sound tests.',customUrl:'@creator-'+Number(id.slice(2)),country:'US'},statistics:{subscriberCount:'120000'},...(full?{contentDetails:{relatedPlaylists:{uploads:'UU'+id.slice(2)}}}:{})}))});
+   return Response.json({items:url.searchParams.get('id').split(',').map(id=>{const data=options.channel?.(Number(id.slice(2))) || {};return {id,snippet:{title:'Synthetic outdoor review channel',description:'Outdoor speaker reviews with battery and sound tests.',customUrl:'@creator-'+Number(id.slice(2)),country:data.country===undefined?'US':data.country},statistics:{subscriberCount:String(data.subscribers??120000),hiddenSubscriberCount:data.hidden===true},...(full?{contentDetails:{relatedPlaylists:{uploads:'UU'+id.slice(2)}}}:{})};})});
   }
   if(endpoint==='playlistItems'){
    const id='UC'+url.searchParams.get('playlistId').slice(2),n=Number(id.slice(2));
    return Response.json({items:Array.from({length:Number(url.searchParams.get('maxResults'))},(_,i)=>{const idVideo=video(n*1000+i);uploads.set(idVideo,id);return {contentDetails:{videoId:idVideo}};})});
   }
   assert.equal(endpoint,'videos');
-  return Response.json({items:url.searchParams.get('id').split(',').map(id=>({id,snippet:{channelId:uploads.get(id),title:'Outdoor speaker battery test',description:'Synthetic public product review evidence.',publishedAt:'2026-11-01T00:00:00Z'},statistics:{viewCount:'15000'},contentDetails:{duration:'PT8M'}}))});
+  return Response.json({items:url.searchParams.get('id').split(',').map(id=>({id,snippet:{channelId:uploads.get(id),title:'Outdoor speaker battery test',description:'Synthetic public product review evidence.',publishedAt:'2026-11-01T00:00:00Z'},statistics:{viewCount:options.views?options.views(Number(uploads.get(id).slice(2)),Number(id)%1000):'15000'},contentDetails:{duration:'PT8M'}}))});
  };
  return {runtime:{youtubeKey:'TEST_YT_SECRET',modelKey:'TEST_MODEL_SECRET',modelName:'synthetic-model',fetcher},calls,get searchCalls(){return searchIndex;},get summaryCalls(){return summaryIndex;},get modelCalls(){return modelIndex;}};
 }
@@ -109,6 +111,76 @@ test('zero results retain rubric, edit only remaining queries and never issue a 
  r=await confirm(ctx,p,r,plan(1,' last'));r=await recall(ctx,p,r);assert.equal(r.total,0);assert.equal(r.discovery.nextStep,'new_task');assert.equal(r.settings.rubric_confirmed,true);
  await denied(ctx,p,'confirm_discovery',{run_id:r.id,version:r.version,rubric,searchPlan:plan(1,' sixth')},'SEARCH_BUDGET');
  await denied(ctx,p,'advance',{run_id:r.id,version:r.version},'INVALID_STAGE');assert.equal(p.searchCalls,5);assert.equal(p.modelCalls,0);
+}));
+
+test('confirmed hard gates exclude bad candidates before deep-screen slots and reuse verified snapshots without extra reads',()=>withScreeningDb(async ctx=>{
+ const filters={min_subscribers:100000,max_subscribers:500000,min_average_views:10000,declared_countries:['US']},inputs=[];
+ const p=provider({searches:[[8,1,2,5,3,6,4,7]],channel:n=>n===1?{subscribers:4790}:n===2?{country:'HK'}:n===5?{hidden:true}:{},views:(n,i)=>n===3?'9999':n===6&&i===0?undefined:'15000',inspectModel:value=>inputs.push(value)});
+ const blocked=await operate(ctx.db,ctx.actor,'creator.save',{name:'Synthetic blocked creator',platform:'YouTube',profile_url:'https://youtube.com/channel/'+channel(8)});
+ await operate(ctx.db,ctx.actor,'creator.block',{id:blocked.id,version:1,reason:'Synthetic refusal'});
+ let r=await confirm(ctx,p,await create(ctx,p,{targetCount:2}),plan(1),{...rubric,hard_filters:filters});
+ for(let i=0;i<12&&r.status==='discovering';i++){
+  const before=p.calls.length;r=await advance(ctx,p,r);
+  assert.ok(p.calls.length-before<=3,'A precheck reads only one channel and its uploads; it never searches again');
+ }
+ assert.equal(r.status,'running');assert.equal(r.total,2);
+ assert.deepEqual(r.candidates.map(c=>c.channel_id),[channel(4),channel(7)]);
+ assert.equal(p.modelCalls,0);assert.equal(p.searchCalls,1);assert.equal(r.discovery.filtering.checkedViews,4);
+ assert.equal(r.discovery.filtering.failed,3);assert.equal(r.discovery.filtering.unknown,2);
+ assert.ok(r.events.some(event=>event.summary.action==='prefilter_fail'));
+ assert.ok(r.candidates.every(c=>c.body.initialSnapshot.id&&c.body.prefiltered&&c.body.evidence.views.mean===15000));
+ const reads=p.calls.filter(call=>call.endpoint!=='chat'&&call.endpoint!=='completions').length;
+ for(let i=0;i<12&&r.status==='running';i++)r=await advance(ctx,p,r);
+ assert.equal(r.status,'complete');assert.equal(p.modelCalls,6);
+ assert.equal(p.calls.filter(call=>call.endpoint!=='chat'&&call.endpoint!=='completions').length,reads);
+ assert.ok(r.candidates.every(c=>c.stage==='human'&&c.body.review.action==='ready_for_human'));
+ for(const {user} of inputs){
+  assert.deepEqual(user.execution_contract.hard_filters,filters);
+  assert.equal(user.execution_contract.hard_filter_result.status,'pass');
+  assert.ok(user.sources.some(source=>source.kind==='youtube_api'&&source.text.includes('"declaredCountry":"US"')));
+  assert.equal(user.facts.audienceCountry,null);
+ }
+ const snapshot=r.candidates[0].body.initialSnapshot;
+ ctx.sqlite.prepare("UPDATE crm_members SET role='admin' WHERE id=?").run(ctx.actor.id);
+ const comparison=await call(ctx,p,'compare',{source_run_id:r.id,request_id:'filtered-comparison',evaluation_variant:'multi'});
+ assert.deepEqual(comparison.candidates[0].body.initialSnapshot,snapshot);
+}));
+
+test('no hard-gate pass is an honest empty checkpoint, with confirmed filters retained across search edits',()=>withScreeningDb(async ctx=>{
+ const p=provider({searches:[[1],[2]],channel:()=>({subscribers:999})});
+ const criteria={...rubric,hard_filters:{min_subscribers:100000,max_subscribers:500000,min_average_views:10000,declared_countries:['US']}};
+ let r=await confirm(ctx,p,await create(ctx,p,{targetCount:10}),plan(1),criteria);
+ r=await recall(ctx,p,r);assert.equal(r.status,'needs_confirmation');assert.equal(r.total,0);assert.equal(p.modelCalls,0);
+ assert.equal(r.discovery.filtering.failed,1);assert.equal(r.discovery.filtering.checkedViews,0);
+ assert.equal(r.discovery.searchCalls.remaining,4);
+ r=await confirm(ctx,p,r,plan(1,' revised'),criteria);r=await recall(ctx,p,r);
+ assert.equal(r.total,0);assert.equal(r.discovery.searchCalls.reserved,2);assert.deepEqual(r.rubric.hard_filters,criteria.hard_filters);
+ await denied(ctx,p,'confirm_discovery',{run_id:r.id,version:r.version,rubric:{...criteria,hard_filters:{min_subscribers:1}},searchPlan:plan(1,' loosened')},'RUBRIC_CONFIRMED');
+}));
+
+test('precheck quota recovery retains search budget and partial adoption cannot bypass a missing mean check',()=>withScreeningDb(async ctx=>{
+ for(const resolution of ['resume','partial']){
+  const p=provider({searches:[[1]],fullReads:['quota']});
+  let r=await confirm(ctx,p,await create(ctx,p,{targetCount:1}),plan(1),{...rubric,hard_filters:{min_average_views:10000}});
+  r=await advance(ctx,p,r);r=await advance(ctx,p,r);assert.equal(r.discovery.phase,'prefilter');
+  r=await advance(ctx,p,r);assert.equal(r.status,'paused');assert.equal(r.discovery.errorCode,'YOUTUBE_QUOTA');
+  assert.equal(r.total,0);assert.equal(p.modelCalls,0);assert.equal(r.discovery.searchCalls.reserved,1);
+  r=await resolve(ctx,p,r,resolution);
+  for(let i=0;i<4&&r.status==='discovering';i++)r=await advance(ctx,p,r);
+  assert.equal(r.total,resolution==='resume'?1:0);assert.equal(p.searchCalls,1);
+  assert.equal(r.discovery.filtering.checkedViews,resolution==='resume'?1:0);
+ }
+}));
+
+test('removed channels and existing do-not-contact matches cannot block or enter the prefiltered queue',()=>withScreeningDb(async ctx=>{
+ const blocked=await operate(ctx.db,ctx.actor,'creator.save',{name:'Synthetic blocked creator',platform:'YouTube',profile_url:'https://youtube.com/channel/'+channel(1)});
+ await operate(ctx.db,ctx.actor,'creator.block',{id:blocked.id,version:1,reason:'Synthetic refusal'});
+ const p=provider({searches:[[1,2]],fullReads:['missing']});
+ let r=await confirm(ctx,p,await create(ctx,p,{targetCount:1}),plan(1),{...rubric,hard_filters:{min_average_views:10000}});
+ for(let i=0;i<6&&r.status==='discovering';i++)r=await advance(ctx,p,r);
+ assert.equal(r.status,'needs_confirmation');assert.equal(r.total,0);assert.equal(p.modelCalls,0);
+ assert.equal(r.discovery.filtering.checkedViews,1);assert.equal(r.discovery.statistics.skippedDoNotContact,1);
+ assert.equal(p.calls.filter(call=>call.endpoint==='channels').length,2,'Only the summary batch and the unblocked removed channel are read');
 }));
 
 test('quota retries require explicit remaining-query selection and share the five-search lifetime budget',()=>withScreeningDb(async ctx=>{

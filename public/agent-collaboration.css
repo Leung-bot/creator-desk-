@@ -1,24 +1,24 @@
-.agent-collaboration{border-color:var(--color-rule-strong)}
+.agent-collaboration{border-color:var(--color-rule)}
 .agent-heading,.agent-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .agent-heading h2{margin:4px 0 0}.agent-eyebrow{font-size:12px;letter-spacing:.06em;color:var(--color-ink-2)}
-.agent-state{font-size:13px;font-weight:500;line-height:1.5;color:var(--color-ink-2);background:var(--color-paper-2);border:1px solid var(--color-rule-strong);border-radius:4px;padding:4px 8px;white-space:nowrap}
+.agent-state{font-size:13px;font-weight:500;line-height:1.5;color:var(--color-ink-2);background:var(--color-paper-2);border:1px solid var(--color-rule);border-radius:4px;padding:4px 8px;white-space:nowrap}
 .agent-route{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));list-style:none;padding:0;margin:24px 0;gap:1px;background:var(--color-rule);border:1px solid var(--color-rule);border-radius:6px;overflow:hidden}
 .agent-route li{background:var(--color-paper-2);padding:12px 8px;font-size:14px;text-align:center;counter-increment:agent-step}.agent-route li:before{content:counter(agent-step,decimal-leading-zero);display:block;color:var(--color-accent);font-size:13px;margin-bottom:5px}.agent-route{counter-reset:agent-step}
 .agent-muted,.agent-input{color:var(--color-muted);font-size:14px;line-height:1.75}.agent-input span{color:var(--color-accent);margin-right:5px}
-.agent-card{padding:16px;border:1px solid var(--color-rule-strong);border-radius:7px;background:var(--color-paper);min-width:0}.agent-card h4{margin:0;font-size:15px}.agent-card h5{margin:12px 0 5px;font-size:14px}
+.agent-card{padding:16px;border:1px solid var(--color-rule);border-radius:7px;background:var(--color-paper);min-width:0}.agent-card h4{margin:0;font-size:15px}.agent-card h5{margin:12px 0 5px;font-size:14px}
 .agent-card[data-state="失败"],.agent-card[data-state="结果未知"]{border-color:var(--color-error)}
 .agent-card[data-state="当前步骤"]{border-color:var(--color-accent)}
-.agent-card[data-state="已有结果"] .agent-state,.agent-card[data-state="已确认"] .agent-state{color:var(--color-success)}
+.agent-card[data-state="已有结果"] .agent-state,.agent-card[data-state="已确认"] .agent-state{color:var(--color-success);background:var(--color-success-paper);border-color:transparent}
 .agent-card[data-state="失败"] .agent-state,.agent-card[data-state="结果未知"] .agent-state{color:var(--color-error);border-color:var(--color-error);background:var(--color-error-paper)}
 .agent-card[data-state="当前步骤"] .agent-state{color:var(--color-accent);border-color:var(--color-accent);background:var(--color-accent-soft)}
 .agent-output{margin-top:12px;font-size:14px;line-height:1.8}.agent-output ul{padding-left:18px}.agent-verdict{font-weight:600;color:var(--color-accent)}
 .agent-candidate{margin-top:20px;border-top:1px solid var(--color-rule);padding-top:16px}.agent-candidate>summary{display:flex;justify-content:space-between;gap:12px;cursor:pointer;list-style:revert;font-size:15px}.agent-candidate>summary>span:last-child{color:var(--color-muted);font-size:13px}
 .agent-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}.agent-handoff,.agent-feedback{font-size:14px;line-height:1.75;padding:12px 0;color:var(--color-ink-2)}
-.agent-error{color:var(--color-error);font-size:14px;line-height:1.75}.agent-timeline{list-style:none;padding:0;border-left:1px solid var(--color-rule-strong);margin:12px 0 16px 6px}.agent-timeline li{position:relative;padding:8px 0 8px 18px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px}.agent-timeline li:before{content:'';position:absolute;width:5px;height:5px;border-radius:50%;background:var(--color-accent);left:-3px;top:15px}.agent-timeline time{color:var(--color-muted);font-size:13px}.agent-timeline p{width:100%}
+.agent-error{color:var(--color-error);font-size:14px;line-height:1.75}.agent-timeline{list-style:none;padding:0;border-left:1px solid var(--color-rule);margin:12px 0 16px 6px}.agent-timeline li{position:relative;padding:8px 0 8px 18px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px}.agent-timeline li:before{content:'';position:absolute;width:5px;height:5px;border-radius:50%;background:var(--color-accent);left:-3px;top:15px}.agent-timeline time{color:var(--color-muted);font-size:13px}.agent-timeline p{width:100%}
 @media(max-width:900px){.agent-cards{grid-template-columns:1fr}.agent-route{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:500px){.agent-heading{align-items:flex-start;flex-direction:column}.agent-candidate>summary{flex-direction:column}.agent-card{padding:12px}}
 
-dialog.agent-drawer{position:fixed;inset:0;width:min(960px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;margin:0 0 0 auto;padding:0;border:0;border-left:1px solid var(--color-rule-strong);border-radius:0;background:var(--color-surface);color:var(--color-ink);box-sizing:border-box;overflow:hidden;box-shadow:-12px 0 40px var(--color-shadow)}
+dialog.agent-drawer{position:fixed;inset:0;width:min(960px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;margin:0 0 0 auto;padding:0;border:0;border-left:1px solid var(--color-rule);border-radius:0;background:var(--color-surface);color:var(--color-ink);box-sizing:border-box;overflow:hidden;box-shadow:-12px 0 40px var(--color-shadow)}
 .agent-drawer[open]{display:flex;flex-direction:column}.agent-drawer::backdrop{background:var(--color-backdrop)}
 .agent-drawer-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:18px 24px;border-bottom:1px solid var(--color-rule);flex:0 0 auto}
 .agent-drawer-heading h2{margin:0;font-size:1.125rem}.agent-drawer-heading>div{display:flex;gap:8px;flex-wrap:wrap}.agent-drawer button{white-space:normal;min-height:40px}
@@ -26,7 +26,7 @@ dialog.agent-drawer{position:fixed;inset:0;width:min(960px,100vw);max-width:100v
 .agent-drawer .agent-collaboration{min-width:0;overflow-wrap:anywhere}.agent-drawer p,.agent-drawer li{font-size:1rem;line-height:1.8}
 .agent-drawer .agent-muted,.agent-drawer .agent-input,.agent-drawer .agent-query-list small,.agent-drawer .agent-timeline li{font-size:.875rem;line-height:1.8}
 .agent-drawer .agent-heading h2{font-size:1rem}.agent-drawer h3{font-size:1rem;margin:24px 0 14px}.agent-drawer .agent-card h4{font-size:1rem;line-height:1.6}
-.agent-drawer .agent-route{grid-template-columns:repeat(3,minmax(0,1fr));margin:20px 0}.agent-drawer .agent-route li:before{display:none}.agent-drawer .agent-route li{counter-increment:none;font-size:.875rem;line-height:1.6}
+.agent-drawer .agent-route{grid-template-columns:repeat(3,minmax(0,1fr));margin:20px 0}.agent-drawer .agent-route li:before{display:block}.agent-drawer .agent-route li{font-size:.875rem;line-height:1.6}
 .agent-task-cards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.agent-task-cards .agent-card p:last-child{margin-bottom:0}
 .agent-card-head{align-items:flex-start;flex-wrap:wrap}.agent-state{white-space:normal}.agent-query-list{padding-left:20px}.agent-query-list li{margin:12px 0}.agent-query-list strong,.agent-query-list span,.agent-query-list small{display:block}
 .agent-history{margin-top:20px}.agent-history>summary{cursor:pointer;font-size:.875rem;font-weight:600;line-height:1.8}.agent-event-id{overflow-wrap:anywhere;color:var(--color-muted)}
@@ -35,4 +35,12 @@ dialog.agent-drawer{position:fixed;inset:0;width:min(960px,100vw);max-width:100v
 @media(max-width:600px){dialog.agent-drawer{width:100vw;border-left:0}.agent-drawer-heading{padding:14px 16px}.agent-drawer-heading>div{width:100%;display:grid;grid-template-columns:1fr 1fr 1fr}.agent-drawer-heading button{font-size:.875rem;padding:8px}.agent-drawer-scroll{padding:16px;scrollbar-gutter:auto}.agent-task-cards{grid-template-columns:1fr}.agent-drawer .agent-route{grid-template-columns:repeat(2,minmax(0,1fr))}.agent-drawer .agent-card{padding:12px}}
 @media(max-width:900px){.agent-drawer .agent-cards{grid-template-columns:1fr}}
 
-.agent-drawer .agent-route li:last-child:nth-child(7){grid-column:1/-1}
+.agent-flow{margin:18px 0;border-block:1px solid var(--color-rule)}
+.agent-flow>summary{display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer;font-size:.875rem;font-weight:500;list-style:revert}
+.agent-flow>summary span{margin-left:auto;font-size:.75rem;font-weight:400;color:var(--color-muted)}
+.agent-flow .agent-route{border:0;background:var(--color-paper-2);gap:1px}
+.agent-flow .agent-route li{background:var(--color-paper);line-height:1.6}
+.agent-state{border-color:transparent;background:var(--color-paper-2);color:var(--color-tag)}
+.agent-card{background:var(--color-surface)}
+.agent-card[data-state="当前步骤"]{border-color:var(--color-accent)}
+.agent-card[data-state="待人工确认"] .agent-state,.agent-card[data-state="结果未知"] .agent-state{color:var(--color-warn);background:var(--color-warn-paper);border-color:transparent}

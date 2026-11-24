@@ -140,7 +140,7 @@ test('live reviewer feedback reaches researcher and expanded facts reach next an
  const returnEvent=r.events.find(e=>e.kind==='step'&&e.summary.action==='request_evidence');assert.ok(returnEvent);assert.equal(returnEvent.role,'reviewer');assert.equal(returnEvent.summary.reason,'Need recent 20 uploads');assert.equal(returnEvent.summary.summary,'Expand sample');
  assert.ok(r.events.some(e=>e.kind==='step'&&e.role==='analyst'&&e.summary.action==='consider'));
  const secondAnalyst=p.inputs.filter(i=>i.messages[0].content.includes('Return JSON with verdict'))[1];
- const data=JSON.parse(secondAnalyst.messages[1].content);assert.equal(data.facts.sample.length,20);assert.equal(data.sources.length,21);assert.equal(data.review_feedback.reason,'Need recent 20 uploads');
+ const data=JSON.parse(secondAnalyst.messages[1].content);assert.equal(data.facts.sample.length,20);assert.equal(data.sources.length,22);assert.equal(data.review_feedback.reason,'Need recent 20 uploads');
  const secondResearch=p.inputs.find(i=>i.messages.some(m=>m.role==='tool'));assert.ok(secondResearch);assert.equal(JSON.parse(secondResearch.messages.at(-1).content).video_count,20);
  assert.ok(r.events.some(e=>e.summary.model==='provider-echo-do-not-store'));
  assert.equal(r.settings.model_name,'configured-model');
@@ -187,7 +187,7 @@ for(const failure of ['timeout','schema','budget'])test('expanded known evidence
   return response;
  };
  let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);const initial=r.candidates[0].body.initialSnapshot;
- r=await step(ctx,p,r);const c=r.candidates[0];assert.equal(c.body.videos.length,20);assert.equal(c.body.evidence.docs.length,21);assert.deepEqual(c.body.initialSnapshot,initial);assert.equal(c.body.initialSnapshot.videos.length,10);
+ r=await step(ctx,p,r);const c=r.candidates[0];assert.equal(c.body.videos.length,20);assert.equal(c.body.evidence.docs.length,22);assert.deepEqual(c.body.initialSnapshot,initial);assert.equal(c.body.initialSnapshot.videos.length,10);
  assert.equal(c.stage,failure==='timeout'?'unknown_outcome':failure==='budget'?'human':'research');
 }));
 test('acquisition IDs are unique across same-channel runs and remain fixed after expansion',()=>withScreeningDb(async ctx=>{

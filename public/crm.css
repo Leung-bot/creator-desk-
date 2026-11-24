@@ -206,3 +206,15 @@ dialog::backdrop{background:var(--color-backdrop)}
 .followup-tabs .filter-pill:focus-visible{outline-offset:-3px}
 .top-filter>select{width:100%;min-width:0;height:var(--control-height);margin:0}
 @media(max-width:600px){.top-filter{grid-template-columns:minmax(0,1fr);gap:var(--space-sm)}.top-filter>select{width:100%;margin:0}.followup-tabs .filter-pill{font-size:var(--text-sm)}}
+
+/* Shared light workspace refinements; all surfaces use theme tokens. */
+.discovery-workspace>.heading{margin-bottom:20px}.discovery-project-picker{box-shadow:var(--shadow-card)}
+.detail-card{background:var(--color-surface);border:1px solid var(--color-rule)}
+dialog{border:1px solid var(--color-rule);box-shadow:0 12px 40px var(--color-shadow)}
+.tablewrap,.stat,.task-date,.tablefoot,.link-meta,.project .bottom{font-variant-numeric:tabular-nums}
+.discovery-project-picker{padding:16px;gap:8px 16px}
+.discovery-project-picker .field-help{font-size:.75rem;line-height:1.6}
+@media(max-width:600px){.discovery-project-picker select{padding-block:8px}.discovery-workspace>.heading{margin-bottom:16px}}
+/* Creation tips no longer take space once a saved task has finished. */
+.discovery-workspace:has(.discovery-progress--complete)>.heading .sub,
+.discovery-workspace:has(.discovery-progress--complete)>.discovery-project-picker .field-help{display:none}

@@ -1,5 +1,6 @@
-import { screeningErrorMessage } from './screening-errors.mjs?v=workflow23';
-import { candidateFreshness, citationMarkup, youtubeSource } from './screening-results.mjs?v=workflow23';
+import { screeningErrorMessage } from './screening-errors.mjs?v=feishu1';
+import { candidateFreshness, citationMarkup, youtubeSource } from './screening-results.mjs?v=feishu1';
+import { hardFilterSummary, filterProgress, discoveryMetrics, handleFilterClick, handleFilterKeydown, captureFilterViews, restoreFilterViews } from './screening-criteria.mjs?v=feishu1';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const names = {planner: '需求策划', researcher: '证据研究', analyst: '匹配分析', reviewer: '独立审查'};
@@ -8,7 +9,8 @@ const actions = {
   reserved: '预约搜索', completed: '搜索结果已保存', confirmed: '方案已确认', hydrated: '频道摘要已保存',
   enqueued: '进入深筛队列', empty: '本轮没有可入队频道', failed: '步骤未完成', retry: '已确认重试',
   skip: '已跳过当前搜索', partial: '采用已核验部分', finish_searches: '结束搜索并核验', resume: '继续执行',
-  queue_frozen: '候选清单已冻结', queue_write_guard: '队列写入核验', hold: '人工暂缓', reject: '本轮跳过', attached: '已加入项目'
+  queue_frozen: '候选清单已冻结', queue_write_guard: '队列写入核验', hold: '人工暂缓', reject: '本轮跳过', attached: '已加入项目',
+  prefilter_pass: '硬条件预检通过', prefilter_fail: '硬条件预检排除', prefilter_unknown: '硬条件数据不足'
 };
 const verdicts = {priority: '优先复核', consider: '备选', not_fit: '暂不符合', insufficient: '资料不足'};
 const count = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? esc(value) : '未知';
@@ -33,16 +35,16 @@ function eventList(events, run, {expired = false} = {}) {
 function taskSection(run) {
   const settings = run.settings ?? {}, d = run.discovery, events = (run.events ?? []).filter(e => !e.candidate_id);
   const plannerState = settings.plan_error === 'MODEL_OUTCOME_UNKNOWN' ? '结果未知' : settings.plan_error ? '失败' : settings.rubric_confirmed ? '已确认' : run.rubric ? '待人工确认' : run.status === 'paused' ? '已暂停' : '待执行';
-  const planner = card('planner', plannerState, '本次项目 Brief', run.rubric ? `<p>${esc(run.rubric.product)}</p><p>${esc(run.rubric.content_goal)}</p>${items(run.rubric.explicit_requirements)}` : '<p class="agent-muted">等待整理标准，或由人工填写。</p>', `${settings.plan_error ? `<p class="agent-error">${esc(screeningErrorMessage(settings.plan_error))}</p>` : ''}<p class="agent-muted">标准也可人工填写；是否有模型响应，以下方已保存事件为准。</p>`);
+  const planner = card('planner', plannerState, '本次项目 Brief', run.rubric ? `<p>${esc(run.rubric.product)}</p><p>${esc(run.rubric.content_goal)}</p>${items(run.rubric.explicit_requirements)}${hardFilterSummary(run.rubric.hard_filters)}` : '<p class="agent-muted">等待整理标准，或由人工填写。</p>', `${settings.plan_error ? `<p class="agent-error">${esc(screeningErrorMessage(settings.plan_error))}</p>` : ''}<p class="agent-muted">标准也可人工填写；是否有模型响应，以下方已保存事件为准。</p>`);
   let recall;
   if (run.mode === 'demo') recall = '<p>合成流程样例：未调用真实 YouTube 或模型。</p>';
   else if (sourceType(run) !== 'discover') recall = '<p>本任务使用手动导入的频道、视频链接或 @handle，不执行按 Brief 主动搜索。</p>';
   else if (!d) recall = '<p>这份旧记录未返回召回详情，无法还原搜索过程。</p>';
   else {
-    const phases = {search: '搜索频道线索', hydrate: '核验频道摘要', enqueue: '写入深筛队列', blocked: '等待人工恢复', empty: '本轮无可入队结果', completed: '召回已结束'};
-    recall = `<p>当前：${esc(phases[d.phase] ?? '等待方案确认')} · ${esc(run.status === 'paused' ? '任务已暂停' : run.status === 'discovering' ? '逐步执行中' : '按已保存状态显示')}</p><p>搜索已预约 ${count(d.searchCalls?.reserved)} / ${count(d.searchCalls?.limit)} 次；完成 ${count(d.searchCalls?.completed)}，未知 ${count(d.searchCalls?.unknown)}，剩余 ${count(d.searchCalls?.remaining)}。</p><p>独立频道 ${count(d.statistics?.uniqueChannels)}；取得摘要 ${count(d.progress?.hydratedChannels)}；入队 ${count(d.statistics?.admitted)}，深筛上限 ${count(d.targetCount)}。</p>${d.partial && d.phase === 'completed' ? '<p>本轮采用部分结果，未取得摘要的频道没有冒充已核验候选。</p>' : ''}${d.errorCode ? `<p class="agent-error">${esc(screeningErrorMessage(d.errorCode))}</p>` : ''}<ul class="agent-query-list">${(d.queries ?? []).map(q => `<li><strong>${esc(q.spec?.q)}</strong><span>${esc({pending: '待执行', done: '结果已保存', skipped: '已跳过'}[q.status] ?? q.status ?? '状态未记录')}</span><small>最近 ${count(q.spec?.publishedDays)} 天${q.spec?.relevanceLanguage ? ' · 相关语言 ' + esc(q.spec.relevanceLanguage) : ''}${q.spec?.regionCode ? ' · 可观看地区 ' + esc(q.spec.regionCode) : ''}</small></li>`).join('')}</ul><p class="agent-muted">搜索语言与地区是检索提示，不代表口播语言、国籍或受众分布。搜索预约跨失败、恢复和改词累计，最多 5 次。</p>`;
+    const phases = {search: '搜索频道线索', hydrate: '核验频道摘要', prefilter:'检查播放样本并过滤硬条件', enqueue: '写入深筛队列', blocked: '等待人工恢复', empty: '本轮无可入队结果', completed: '召回已结束'};
+    recall = `<p>当前：${esc(phases[d.phase] ?? '等待方案确认')} · ${esc(run.status === 'paused' ? '任务已暂停' : run.status === 'discovering' ? '逐步执行中' : '按已保存状态显示')}</p>${run.status==='complete'?'':discoveryMetrics(d)}${filterProgress(d.filtering,{candidates:run.candidates,viewKey:'agent-'+run.id+(run.status==='complete'?'-complete':''),compact:run.status==='complete',discovery:d})}${d.partial && d.phase === 'completed' ? '<p>本轮采用部分结果，未取得摘要的频道没有冒充已核验候选。</p>' : ''}${d.errorCode ? `<p class="agent-error">${esc(screeningErrorMessage(d.errorCode))}</p>` : ''}<ul class="agent-query-list">${(d.queries ?? []).map(q => `<li><strong>${esc(q.spec?.q)}</strong><span>${esc({pending: '待执行', done: '结果已保存', skipped: '已跳过'}[q.status] ?? q.status ?? '状态未记录')}</span><small>最近 ${count(q.spec?.publishedDays)} 天${q.spec?.relevanceLanguage ? ' · 相关语言 ' + esc(q.spec.relevanceLanguage) : ''}${q.spec?.regionCode ? ' · 可观看地区 ' + esc(q.spec.regionCode) : ''}</small></li>`).join('')}</ul><p class="agent-muted">搜索语言与地区是检索提示，不代表口播语言、国籍或受众分布。搜索预约跨失败、恢复和改词累计，最多 5 次。</p>`;
   }
-  return `<section class="agent-task"><h3>任务级策划与召回</h3><div class="agent-task-cards">${planner}<section class="agent-card" data-workflow="youtube"><h4>YouTube 资料流程</h4><p class="agent-muted">程序调用，不是第五个模型 Agent。</p>${recall}</section></div><details class="agent-history" data-agent-section="task-events" open><summary>任务级执行记录（当前返回 ${events.length} 条）</summary>${eventList(events, run)}</details><p class="agent-muted">任务接口仅返回最近最多 100 条混合事件。候选事件可能挤出较早的任务事件；未显示不等于未执行。</p></section>`;
+  return `<section class="agent-task"><h3>任务级策划与召回</h3><div class="agent-task-cards">${planner}<section class="agent-card" data-workflow="youtube"><h4>YouTube 资料流程</h4><p class="agent-muted">程序调用，不是第五个模型 Agent。</p>${recall}</section></div><details class="agent-history" data-agent-section="task-events"${run.status==='complete'?'':' open'}><summary>任务级执行记录（当前返回 ${events.length} 条）</summary>${eventList(events, run)}</details><p class="agent-muted">任务接口仅返回最近最多 100 条混合事件。候选事件可能挤出较早的任务事件；未显示不等于未执行。</p></section>`;
 }
 
 function candidateSection(candidate, run, events, now) {
@@ -61,12 +63,13 @@ function candidateSection(candidate, run, events, now) {
   const error = role => ['failed', 'unknown_outcome'].includes(candidate.stage) && failedRole === role ? `<p class="agent-error">${esc(screeningErrorMessage(errorCode, b.error))}</p>` : '';
   const queries = new Map((run.discovery?.queries ?? []).map(q => [q.id, q.spec?.q]));
   const origin = run.mode === 'demo' ? '<p>来源：固定合成频道，不能当作真实达人。</p>' : b.discovery ? `<p>来源：YouTube 检索命中</p><ul>${(b.discovery.origins ?? []).map((o, i) => `<li>${youtubeSource(o.videoUrl, queries.get(o.queryId) ?? '检索来源 ' + (i + 1))}</li>`).join('')}</ul><p class="agent-muted">命中视频是发现线索，匹配判断仍需下面可定位的原文。</p>` : `<p>来源：${expired ? '仅保留原标识' : sourceType(run) === 'discover' ? '主动找人；当前记录缺少具体来源' : '手动导入'}</p>`;
-  return `<section class="agent-candidate" data-agent-candidate="${esc(candidate.id)}"><h3>${esc(b.channel?.title ?? candidate.input_key ?? candidate.channel_id ?? '所选达人')}</h3><p>返工 ${count(candidate.rework)} / 2 · 当前阶段 ${esc({collect: '读取公开资料', research: '资料研究', analyze: '匹配分析', review: '独立审查', human: '待人工复核', attached: '已加入项目', expired: '资料已过期', failed: '处理失败', unknown_outcome: '请求结果未知', duplicate: '同频道重复', invalid: '输入无效'}[expired ? 'expired' : candidate.stage] ?? candidate.stage)}</p>${origin}${expired ? '<p class="agent-error">资料已过期，不显示旧标题、原文、理由与资料计数。请用原标识新建筛选。</p>' : `<p class="agent-handoff">公开资料传给研究与分析：当前 ${count(b.videos?.length)} 条视频，初始快照 ${count(b.initialSnapshot?.videos?.length)} 条；仅公开元数据，受众地区仍需核实。</p>`}<div class="agent-cards">${card('researcher', status('researcher', b.research, 'research'), '已确认标准 + 当前频道公开资料', items(b.research?.notes) + '<h5>待核实</h5>' + items(b.research?.missing,'未列出额外缺口'), error('researcher'))}${card('analyst', status('analyst', b.assessment, 'analyze'), '标准 + 公开资料 + 研究结果', b.assessment ? `<p class="agent-verdict">${esc(verdicts[b.assessment.verdict] ?? b.assessment.verdict)}</p><p>${esc(b.assessment.reason)}</p>${items(b.assessment.missing,'未列出额外缺口')}${citationMarkup(b.assessment.evidence, b.evidence?.docs, run.mode === 'demo')}` : '<p class="agent-muted">尚未形成判断</p>', error('analyst'))}${card('reviewer', status('reviewer', b.review, 'review'), '标准 + 原始证据 + 分析建议', b.review ? `<p class="agent-verdict">${esc(actions[b.review.action] ?? b.review.action)}</p><p>${esc(b.review.reason)}</p>${items(b.review.requests,'本轮没有追加补查请求')}${citationMarkup(b.review.evidence, b.evidence?.docs, run.mode === 'demo')}` : '<p class="agent-muted">尚未完成审查</p>', error('reviewer'))}</div>${b.review?.action && b.review.action !== 'ready_for_human' ? '<p class="agent-feedback">审查意见会交回研究或分析步骤。已保存反馈不等于返工已完成；以当前阶段和后续事件为准。</p>' : ''}${b.error || b.errorCode ? `<p class="agent-error">${esc(screeningErrorMessage(b.errorCode, b.error))}</p>` : ''}<details class="agent-history" data-agent-section="candidate-events" open><summary>所选达人执行记录（当前窗口 ${ce.length} 条）</summary>${eventList(ce, run, {expired})}</details><p class="agent-muted">候选详情接口返回该达人最近最多 100 条事件；本页可保留其中已读取的记录，仍不能保证完整历史。当前步骤包含等待执行，模型响应和工具记录不等同于角色完成。${ce.length >= 100 ? '已达到显示窗口上限，较早记录可能缺失。' : ''}</p><p class="agent-muted">完整公开资料可关闭抽屉后，从同一达人卡片的“查看资料与步骤”进入。</p></section>`;
+  return `<section class="agent-candidate" data-agent-candidate="${esc(candidate.id)}"><h3>${esc(b.channel?.title ?? candidate.input_key ?? candidate.channel_id ?? '所选达人')}</h3><p>返工 ${count(candidate.rework)} / 2 · 当前阶段 ${esc({collect: '读取公开资料', research: '资料研究', analyze: '匹配分析', review: '独立审查', human: '待人工复核', attached: '已加入项目', expired: '资料已过期', failed: '处理失败', unknown_outcome: '请求结果未知', duplicate: '同频道重复', invalid: '输入无效'}[expired ? 'expired' : candidate.stage] ?? candidate.stage)}</p>${origin}${expired ? '<p class="agent-error">资料已过期，不显示旧标题、原文、理由与资料计数。请用原标识新建筛选。</p>' : `<p class="agent-handoff">公开资料传给研究与分析：当前 ${count(b.videos?.length)} 条视频，初始快照 ${count(b.initialSnapshot?.videos?.length)} 条；仅公开元数据，受众地区仍需核实。</p>`}<div class="agent-cards">${card('researcher', status('researcher', b.research, 'research'), '已确认标准 + 当前频道公开资料', items(b.research?.notes) + '<h5>待核实</h5>' + items(b.research?.missing,'未列出额外缺口'), error('researcher'))}${card('analyst', status('analyst', b.assessment, 'analyze'), '标准 + 公开资料 + 研究结果', b.assessment ? `<p class="agent-verdict">${esc(verdicts[b.assessment.verdict] ?? b.assessment.verdict)}</p><p>${esc(b.assessment.reason)}</p>${items(b.assessment.missing,'未列出额外缺口')}${citationMarkup(b.assessment.evidence, b.evidence?.docs, run.mode === 'demo')}` : '<p class="agent-muted">尚未形成判断</p>', error('analyst'))}${card('reviewer', status('reviewer', b.review, 'review'), '标准 + 原始证据 + 分析建议', b.review ? `<p class="agent-verdict">${esc(actions[b.review.action] ?? b.review.action)}</p><p>${esc(b.review.reason)}</p>${items(b.review.requests,'本轮没有追加补查请求')}${citationMarkup(b.review.evidence, b.evidence?.docs, run.mode === 'demo')}` : '<p class="agent-muted">尚未完成审查</p>', error('reviewer'))}</div>${b.review?.action && b.review.action !== 'ready_for_human' ? '<p class="agent-feedback">审查意见会交回研究或分析步骤。已保存反馈不等于返工已完成；以当前阶段和后续事件为准。</p>' : ''}${b.error || b.errorCode ? `<p class="agent-error">${esc(screeningErrorMessage(b.errorCode, b.error))}</p>` : ''}<details class="agent-history" data-agent-section="candidate-events"${run.status==='complete'?'':' open'}><summary>所选达人执行记录（当前窗口 ${ce.length} 条）</summary>${eventList(ce, run, {expired})}</details><p class="agent-muted">候选详情接口返回该达人最近最多 100 条事件；本页可保留其中已读取的记录，仍不能保证完整历史。当前步骤包含等待执行，模型响应和工具记录不等同于角色完成。${ce.length >= 100 ? '已达到显示窗口上限，较早记录可能缺失。' : ''}</p><p class="agent-muted">完整公开资料可关闭抽屉后，从同一达人卡片的“查看资料与步骤”进入。</p></section>`;
 }
 
-export function agentCollaboration(run, {scope = 'all', candidate = null, candidateEvents = [], loading = false, error = '', now = Date.now()} = {}) {
+export function agentCollaboration(run, {scope = 'all', candidate = null, candidateEvents = [], loading = false, error = '', now = Date.now(), collapseFlow = true} = {}) {
   const discover = run && sourceType(run) === 'discover';
-  const intro = `<div class="agent-heading"><div><p class="agent-eyebrow">WORKFLOW / 可检查的交接</p><h2>Agent 协作</h2></div><span class="agent-state">人工确认后入库</span></div><ol class="agent-route"><li>需求策划</li><li>确认标准</li>${discover ? '<li>YouTube 程序召回</li>' : ''}<li>证据研究</li><li>匹配分析</li><li>独立审查</li><li>人工复核</li></ol>`;
+  const flow = `<ol class="agent-route"><li>需求策划</li><li>确认标准</li><li>证据研究</li><li>匹配分析</li><li>独立审查</li><li>人工复核</li></ol>${discover?'<p class="agent-muted">确认方案后，由 YouTube 程序召回并核验频道，再交给证据研究；程序召回不是模型 Agent。</p>':''}`;
+  const intro = `<div class="agent-heading"><div><p class="agent-eyebrow">工作流与角色交接</p><h2>Agent 协作</h2></div><span class="agent-state">人工确认后入库</span></div>${collapseFlow?`<details class="agent-flow" data-agent-section="flow"><summary>了解筛选流程<span>6 个环节</span></summary>${flow}</details>`:flow}`;
   if (!run) return `<section class="agent-collaboration">${intro}<p class="agent-muted">新建或选择初筛任务后，可在这里查看任务召回及每位达人的交接记录。仅展示已保存事实，不生成内部思考。</p></section>`;
   const candidates = scope === 'task' ? [] : scope === 'candidate' ? candidate ? [candidate] : [] : run.candidates ?? [];
   const events = new Map();
@@ -87,7 +90,9 @@ export function createAgentDrawer({onClose = () => {}, onCandidate = () => {}, o
     const details = new Map([...content.querySelectorAll('details[data-agent-section]')].map(el => [el.dataset.agentSection, el.open]));
     const active = doc.activeElement, focused = content.contains(active) ? active.dataset?.agentFocus : null;
     const top = scroll.scrollTop;
+    const filterViews=captureFilterViews(content);
     content.innerHTML = value; markup = value;
+    restoreFilterViews(content,filterViews);
     for (const el of content.querySelectorAll('details[data-agent-section]')) if (details.has(el.dataset.agentSection)) el.open = details.get(el.dataset.agentSection);
     if (focused) ([...content.querySelectorAll('[data-agent-focus]')].find(el => el.dataset.agentFocus === focused) ?? dialog.querySelector('[data-agent-title]')).focus({preventScroll: true});
     scroll.scrollTop = top;
@@ -107,6 +112,7 @@ export function createAgentDrawer({onClose = () => {}, onCandidate = () => {}, o
       dialog.oncancel = event => {event.preventDefault(); close();};
       dialog.onclose = () => {if (dialog === owned) close();};
       dialog.onkeydown = event => {
+        if(handleFilterKeydown(event,owned))return;
         if(event.key!=='Tab')return;
         const visible=el=>{
           if(el.disabled||el.tabIndex<0||!el.getClientRects().length)return false;
@@ -124,6 +130,7 @@ export function createAgentDrawer({onClose = () => {}, onCandidate = () => {}, o
         else if(!event.shiftKey&&(active===last||!owned.contains(active))){event.preventDefault();first.focus();}
       };
       dialog.onclick = event => {
+        if(handleFilterClick(event,dialog))return;
         const target = event.target.closest?.('button');
         if (event.target === dialog || target?.hasAttribute('data-agent-close')) close();
         else if (target?.hasAttribute('data-agent-task')) onTask();

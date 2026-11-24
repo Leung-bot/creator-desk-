@@ -46,7 +46,7 @@ export function citationMarkup(items,docs,demo=false){
   if(!c||typeof c.quote!=='string'||!c.quote.trim())return '';
   const doc=docs.find(d=>d.id===c.source_id),normalize=value=>value.replace(/\r\n/g,'\n');
   if(!doc||typeof doc.text!=='string'||!normalize(doc.text).includes(normalize(c.quote)))return '<p class="result-citation-missing">有一条引用未能在当前原文中核对，请人工确认。</p>';
-  return `<blockquote>${esc(c.quote)}<footer>${youtubeSource(doc.url,'查看原文来源',demo)}</footer></blockquote>`;
+  return `<blockquote>${esc(c.quote)}<footer>${doc.kind==='youtube_api'?'YouTube API 字段快照 / 程序计算；':''}${youtubeSource(doc.url,doc.kind==='youtube_api'?'查看对应频道':'查看原文来源',demo)}</footer></blockquote>`;
  }).join('');
 }
 function sourceTags(candidate,run){

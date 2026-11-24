@@ -41,7 +41,7 @@ test('role instructions use Chinese explanations and reserve citation contracts 
 
 test('discovery planner is a separate version and valid envelope without adding a fifth role', () => {
  assert.deepEqual(Object.keys(prompts.ROLE_PROMPTS).sort(),['analyst','planner','researcher','reviewer']);
- assert.equal(prompts.PROMPT_VERSION,'screening-v3');assert.equal(prompts.DISCOVERY_PROMPT_VERSION,'discovery-planner-v1');
+ assert.equal(prompts.PROMPT_VERSION,'screening-v4');assert.equal(prompts.DISCOVERY_PROMPT_VERSION,'discovery-planner-v2');
  const example=DiscoveryPlan.parse(prompts.DISCOVERY_OUTPUT_EXAMPLE);
  assert.equal(example.searchPlan.queries.length,3);
  for(const query of example.searchPlan.queries){assert.equal(query.relevanceLanguage,undefined);assert.equal(query.regionCode,undefined);}

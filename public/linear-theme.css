@@ -1,61 +1,71 @@
-/* Workspace theme: dark surfaces with readable text and visible control edges. */
+/* Workspace skin. The filename is retained for existing asset references. */
 :root {
-  color-scheme: dark;
-  --color-paper: #101114;
-  --color-paper-2: #22252f;
-  --color-paper-3: #2f3340;
-  --color-surface: #1b1d24;
-  --color-ink: #f8f9fc;
-  --color-ink-2: #e0e3ec;
-  --color-muted: #b8c0d1;
-  --color-rule: #495163;
-  --color-rule-strong: #7d8ba5;
-  --color-field-edge: #8392ad;
-  --color-accent: #c6bcff;
-  --color-accent-hover: #6c5bcc;
-  --color-accent-soft: #353052;
-  --color-accent-ink: #fff;
-  --color-focus: #c6bcff;
-  --color-error: #ffb0a8;
-  --color-error-paper: #362226;
-  --color-warn: #ffda97;
-  --color-warn-paper: #342c20;
-  --color-success: #98e6bb;
-  --color-backdrop: #000a;
-  --color-shadow: #0008;
-  --sidebar-width: 232px;
+  color-scheme: light;
+  --color-paper: #F5F6F7;
+  --color-paper-2: #F2F3F5;
+  --color-paper-3: #E8EAED;
+  --color-surface: #FFFFFF;
+  --color-ink: #1F2329;
+  --color-ink-2: #646A73;
+  --color-muted: #646A73;
+  --color-placeholder: #8F959E;
+  --color-rule: #DEE0E3;
+  --color-rule-strong: #DEE0E3;
+  --color-field-edge: #DEE0E3;
+  --color-accent: #3370FF;
+  --color-accent-hover: #245BDB;
+  --color-accent-soft: #E8F1FF;
+  --color-accent-ink: #FFFFFF;
+  --color-focus: #3370FF;
+  --color-error: #CB2634;
+  --color-error-paper: #FFECE8;
+  --color-warn: #C25700;
+  --color-warn-paper: #FFF7E8;
+  --color-success: #0A7B26;
+  --color-success-paper: #E8FFEA;
+  --color-tag: #4E5969;
+  --color-backdrop: rgba(31, 35, 41, 0.35);
+  --color-shadow: rgba(31, 35, 41, 0.08);
+  --shadow-card: 0 1px 2px rgba(31, 35, 41, 0.04);
+  --sidebar-width: 224px;
   --header-height: 56px;
   --control-height: 38px;
   --radius-card: 8px;
-  --radius-dialog: 12px;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23b8c0d1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --radius-dialog: 8px;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23646A73' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-body { background: var(--color-paper); color: var(--color-ink); }
-aside { background: #15171d; padding: 20px 12px; }
+body { background: var(--color-paper); color: var(--color-ink); line-height: 1.6; }
+aside { background: var(--color-surface); padding: 20px 12px; }
 .logo { font-size: 15px; letter-spacing: -.02em; }
-.brand-mark { width: 28px; height: 28px; background: #7164d9; }
+.brand-mark { width: 28px; height: 28px; background: var(--color-accent); }
 .brand-mark svg { width: 19px; height: 19px; }
-.workspace { margin: 16px 0 20px; padding: 12px 8px; border-radius: 6px; border: 1px solid var(--color-rule); background: var(--color-paper-2); }
-.navlabel { letter-spacing: .02em; }
+.workspace { margin: 16px 0 20px; padding: 12px 8px; border: 0; border-radius: 6px; background: var(--color-paper); }
+.navlabel { letter-spacing: .02em; color: var(--color-placeholder); }
 nav button { min-height: 38px; padding: 8px 10px; border-radius: 6px; }
 nav button .icon { width: 17px; height: 17px; }
-nav button.active { background: #33384b; color: var(--color-ink); box-shadow: inset 3px 0 var(--color-accent); }
+nav button.active { background: var(--color-accent-soft); color: var(--color-accent); box-shadow: none; }
 .sidefoot { padding-inline: 8px; }
-header { background: var(--color-paper); }
-#app { padding-top: 32px; }
-.heading h1 { letter-spacing: -.035em; }
-.panel { background: var(--color-surface); box-shadow: 0 1px 2px #0003; }
-button.primary { background: #6352bd; border-color: var(--color-accent); color: #fff; }
-@media (hover:hover) { button.primary:not(:disabled):hover { background: var(--color-accent-hover); } nav button.active:not(:disabled):hover { background: #3b4155; } }
-input, select, textarea { background-color: #12151c; color: var(--color-ink); border-color: var(--color-field-edge); }
-input::placeholder, textarea::placeholder { color: var(--color-muted); opacity: 1; }
-button:disabled, button.primary:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 1; color: #a6afc2; background: var(--color-paper-2); border-color: var(--color-rule); }
-:focus-visible { outline-width: 3px; }
-table tbody tr:hover { background: #ffffff08; }
-th { background: var(--color-paper-2); color: var(--color-ink-2); }
+header { background: var(--color-surface); }
+#app { padding-top: 28px; }
+.heading h1 { letter-spacing: -.025em; }
+.panel { background: var(--color-surface); border-color: var(--color-rule); border-radius: 8px; box-shadow: var(--shadow-card); }
+button { border-color: var(--color-rule); }
+button.primary { background: var(--color-accent); border-color: var(--color-accent); color: #FFFFFF; }
+input, select, textarea, .screening-page textarea, .screening-page select { background-color: var(--color-surface); color: var(--color-ink); border-color: var(--color-field-edge); }
+input::placeholder, textarea::placeholder { color: var(--color-placeholder); opacity: 1; }
+button:disabled, button.primary:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 1; color: var(--color-placeholder); background: var(--color-paper-2); border-color: var(--color-rule); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+table, .stats, .result-metrics { font-variant-numeric: tabular-nums; }
+th { background: var(--color-paper); color: var(--color-ink-2); }
 .badge { border-radius: 5px; }
-dialog { background: var(--color-surface); color: var(--color-ink); }
-#toast { background: #303443; color: #fff; border: 1px solid var(--color-rule-strong); font-size: 14px; }
-.screening-page textarea, .screening-page select { background: #12151c; color: var(--color-ink); border-color: var(--color-field-edge); }
-.screening-table table { font-size: 13px; }
-@media(max-width:760px){ aside { background: #15171d; } #app { padding-top: 24px; } }
+dialog { background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-rule); }
+dialog::backdrop { background: var(--color-backdrop); }
+#toast { background: var(--color-ink); color: #FFFFFF; font-size: 14px; }
+@media (hover:hover) {
+  button.primary:not(:disabled):hover { background: var(--color-accent-hover); }
+  nav button.active:not(:disabled):hover { background: var(--color-accent-soft); }
+  nav button:not(:disabled):hover, table tbody tr:hover { background: var(--color-paper); }
+  input:not(:disabled):hover, select:not(:disabled):hover, textarea:not(:disabled):hover { background-color: var(--color-surface); border-color: #B3B8C0; }
+}
+@media(max-width:760px) { aside { background: var(--color-surface); } #app { padding-top: 20px; } }
+@media(max-width:600px) { aside { padding:12px; } .logo { min-height:36px; } nav { margin-top:8px; } nav button { min-height:38px; } .nav-hint { font-size:11px; } }

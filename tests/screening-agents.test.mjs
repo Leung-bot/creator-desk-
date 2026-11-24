@@ -175,7 +175,10 @@ test('role input retains citation IDs, rework feedback and known facts without p
   const body = { evidence: { docs: [{ id: 'source:v1', url: 'https://youtube.test/v1', text: 'x'.repeat(1001), private: 'secret' }, { id: 'source:v2', url: 'url', text: 'y'.repeat(1000) }], views: { median: 0 } }, channel: { declaredCountry: 'US', subscribers: 0, privateEmail: 'secret' }, videos: [{ id: 'v1', publishedAt: '2026-01-01', duration: 0, views: 0, likes: 0, comments: 0, private: 'secret' }, { id: 'v2' }], research: { notes: ['Known'] }, assessment: { verdict: 'consider' }, review, privateCRM: 'secret' };
   const original = structuredClone(body);
   const run = { brief: 'Product brief', rubric: { product: 'Product' }, rubric_version: 2, apiKey: 'secret' };
-  assert.deepEqual(buildRoleInput(run, { body, privateCRM: 'secret' }), {
+  const {execution_contract,...roleInput}=buildRoleInput(run, { body, privateCRM: 'secret' });
+  assert.deepEqual(execution_contract.allowed_verdicts,['priority','consider','not_fit','insufficient']);
+  assert.deepEqual(execution_contract.hard_filter_result,{status:'pass',checks:[]});
+  assert.deepEqual(roleInput, {
     brief: run.brief, rubric: run.rubric, rubric_version: 2,
     sources: [{ id: 'source:v1', url: 'https://youtube.test/v1', text: 'x'.repeat(1000), truncated: true }, { id: 'source:v2', url: 'url', text: 'y'.repeat(1000), truncated: false }],
     facts: { views: { median: 0 }, audienceCountry: null, declaredCountry: 'US', subscribers: 0, sample: [{ id: 'v1', publishedAt: '2026-01-01', duration: 0, views: 0, likes: 0, comments: 0 }, { id: 'v2', publishedAt: null, duration: null, views: null, likes: null, comments: null }] },
@@ -186,7 +189,9 @@ test('role input retains citation IDs, rework feedback and known facts without p
 });
 
 test('role input exposes missing facts as unknown without invented demographics or values', () => {
-  assert.deepEqual(buildRoleInput({ brief: 'Brief', rubric: {}, rubric_version: 1 }, { body: {} }), {
+  const {execution_contract,...roleInput}=buildRoleInput({ brief: 'Brief', rubric: {}, rubric_version: 1 }, { body: {} });
+  assert.deepEqual(execution_contract.hard_filters,{});
+  assert.deepEqual(roleInput, {
     brief: 'Brief', rubric: {}, rubric_version: 1, sources: [],
     facts: { views: undefined, audienceCountry: null, declaredCountry: null, subscribers: null, sample: [] },
     research: null, assessment: null, review_feedback: null,
@@ -214,6 +219,8 @@ test('discovery planner returns its pinned envelope in one reserved call without
  // An incompatible caller schema cannot turn the discover branch into a different output.
  const bad=fixture([finalMessage(result.rubric)],{role:'planner',plannerVariant:'discover',schema:ResearchResult,tools:{}});
  await assert.rejects(bad.execute(),errorCode('MODEL_SCHEMA'));assert.equal(bad.calls.length,1);
+ const incomplete=structuredClone(DISCOVERY_OUTPUT_EXAMPLE);delete incomplete.rubric.hard_filters;
+ await assert.rejects(fixture([finalMessage(incomplete)],{role:'planner',plannerVariant:'discover',tools:{}}).execute(),errorCode('MODEL_SCHEMA'));
 });
 
 test('only planner accepts discovery, and neither configured nor generated search tools execute',async()=>{

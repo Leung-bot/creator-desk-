@@ -119,6 +119,13 @@ test('snapshot expiry hides stale outputs, source text and historic reasons insi
   }
 });
 
+test('completed task and candidate histories are folded while their saved events remain available',()=>{
+ const candidate={id:'c',stage:'human',body:{assessment:{verdict:'consider'},review:{action:'ready_for_human'}}};
+ const html=agentCollaboration(discover({status:'complete',candidates:[candidate],events:[{candidate_id:'c',kind:'step',role:'analyst',summary:{reason:'Saved evidence'}}]}));
+ assert.match(html,/data-agent-section="task-events"><summary/);assert.match(html,/data-agent-section="candidate-events"><summary/);
+ assert.doesNotMatch(html,/data-agent-section="(?:task|candidate)-events" open/);assert.match(html,/Saved evidence/);
+});
+
 test('native drawer updates content without replacing its modal, scroll or close-button focus', () => {
   const h = installAgentDom(), closed = [];
   const drawer = createAgentDrawer({getDocument: () => h.document, onClose: restore => closed.push(restore)});
@@ -175,4 +182,14 @@ test('closed nested details do not add invisible controls to the modal Tab bound
  h.current.content.controls.push(hidden);h.current.closeButton.focus();let prevented=false;
  h.current.onkeydown({key:'Tab',shiftKey:false,preventDefault(){prevented=true;}});
  assert.equal(prevented,true);assert.equal(h.document.activeElement,h.current.taskButton);drawer.close(false);
+});
+
+test('six-step guide is folded by default and keeps program recall distinct from model roles',()=>{
+ const html=agentCollaboration(discover());
+ assert.match(html,/<details class="agent-flow" data-agent-section="flow"><summary>/);
+ assert.doesNotMatch(html,/data-agent-section="flow" open/);
+ const guide=html.match(/<ol class="agent-route">([\s\S]*?)<\/ol>/)?.[1];
+ assert.equal((guide.match(/<li>/g)??[]).length,6);
+ assert.match(html,/YouTube 程序召回并核验频道/);
+ assert.match(html,/不是模型 Agent/);assert.match(html,/data-workflow="youtube"/);
 });

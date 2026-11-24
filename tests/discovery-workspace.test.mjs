@@ -36,7 +36,7 @@ function harness(handler=async()=>run(),options={}){
  globalThis.document={querySelector:()=>root};
  const projects=options.projects??[{id:'p1',owner_id:'u',name:'Project A',brief:'Brief A'},{id:'p2',owner_id:'u',name:'Project B',brief:'Brief B'}];
  const ui=createScreeningUI({getProject:id=>projects.find(p=>p.id===id),getRole:()=>options.role??{id:'u',role:'admin'},api:async(action,input)=>{
-  calls.push([action,input]);if(action==='screening.status')return options.connection??connection;if(action==='screening.list')return {items:[]};return handler(action,input);
+  calls.push([action,input]);if(action==='screening.status')return options.connection??connection;if(action==='screening.list')return {items:options.items??[]};return handler(action,input);
  },refreshCRM:async()=>{},toast(){},setTimer:fn=>{const id=++counter;jobs.set(id,fn);return id;},clearTimer:id=>jobs.delete(id)});
  return {ui,root,calls,jobs,form,control,async open(id='p1',sourceType='discover'){await ui.open(id,{sourceType});ui.afterRender();},
   async click(action,id=''){const target={dataset:{screeningAction:action,candidate:id},closest:()=>target};await root.onclick({target,preventDefault(){}});},
@@ -143,9 +143,20 @@ test('expired-lease error refreshes the recovery checkpoint once rather than loo
  const h=harness(async a=>{if(a==='screening.advance'){failed=true;throw Object.assign(Error('Unknown search'),{code:'DISCOVERY_OUTCOME_UNKNOWN'});}return failed?paused:current;});
  await h.open();await h.click('select','r1');await h.click('continue');await h.next();assert.equal(h.calls.filter(([a])=>a==='screening.advance').length,1);assert.equal(h.calls.filter(([a])=>a==='screening.get').length,2);assert.equal(h.jobs.size,0);assert.match(h.root.innerHTML,/只采用已核验/);h.ui.leave();
 });
+test('only completed tasks compact the funnel and reset the detail view key without starting any work',async()=>{
+ const current=run({status:'complete',settings:{rubric_confirmed:true},discovery:{...run().discovery,phase:'completed',filtering:{rules:{},passed:0,failed:0,unknown:0,pending:0,decisions:[]}}});
+ const h=harness(async()=>current);await h.open();await h.click('select','r1');
+ assert.match(h.root.innerHTML,/discovery-progress--complete/);assert.match(h.root.innerHTML,/data-filter-view="page-r1-complete"/);
+ const start=h.root.innerHTML.indexOf('discovery-progress--complete'),end=h.root.innerHTML.indexOf('screening-controls',start),summary=h.root.innerHTML.slice(start,end);
+ assert.match(summary,/展开过滤明细/);assert.doesNotMatch(summary,/filter-kpis|<details[^>]*\bopen\b/);
+ assert.ok(h.calls.every(([action])=>['screening.status','screening.list','screening.get'].includes(action)));h.ui.leave();
+ const pending=harness(async()=>({...current,status:'running'}));await pending.open();await pending.click('select','r1');
+ assert.doesNotMatch(pending.root.innerHTML,/discovery-progress--complete/);assert.match(pending.root.innerHTML,/filter-kpis/);pending.ui.leave();
+});
+
 test('real service accepts frontend discovery confirmation and reaches a zero-result checkpoint without searching before consent',()=>withScreeningDb(async ctx=>{
  let searches=0,models=0;const runtime={youtubeKey:'SYNTHETIC_YT_KEY',modelKey:'SYNTHETIC_MODEL_KEY',modelName:'synthetic-model',fetcher:async(url,init)=>{
-  if(String(url).includes('api.deepseek.com')){models++;assert.ok(JSON.parse(init.body).messages[0].content.includes(DISCOVERY_PLANNER_PROMPT));return Response.json({choices:[{message:{content:JSON.stringify({rubric,searchPlan:plan(1)})}}]});}
+  if(String(url).includes('api.deepseek.com')){models++;assert.ok(JSON.parse(init.body).messages[0].content.includes(DISCOVERY_PLANNER_PROMPT));return Response.json({choices:[{message:{content:JSON.stringify({rubric:{...rubric,hard_filters:{}},searchPlan:plan(1)})}}]});}
   assert.match(String(url),/www.googleapis.com\/youtube\/v3\/search\?/);searches++;return Response.json({items:[]});
  }};
  const serverConnection=await operate(ctx.db,ctx.actor,'screening.status',{},runtime);
@@ -155,3 +166,30 @@ test('real service accepts frontend discovery confirmation and reaches a zero-re
  await h.submit('discovery');assert.equal(searches,0);for(let i=0;i<5&&h.jobs.size;i++)await h.next();assert.equal(searches,1);assert.equal(models,1);assert.match(h.root.innerHTML,/暂时没有可进入深筛的达人/);assert.match(h.root.innerHTML,/调整剩余搜索词/);assert.equal(h.jobs.size,0);
  await h.click('agent_task');assert.match(dom.current.content.innerHTML,/搜索结果已保存/);assert.match(dom.current.content.innerHTML,/本轮没有可入队频道/);assert.match(dom.current.content.innerHTML,/搜索已预约 1 \/ 5 次/);assert.equal(searches,1);assert.equal(models,1);h.ui.leave();
 }));
+
+test('connection and workflow disclosures stay folded while configuration issues remain visible',async()=>{
+ const h=harness();await h.open();
+ assert.match(h.root.innerHTML,/<details class="panel screening-connection" ><summary/);
+ assert.match(h.root.innerHTML,/data-tone="success"[^>]*>[\s\S]*?服务已配置 · synthetic-model/);
+ assert.match(h.root.innerHTML,/<details class="panel"><summary>了解筛选流程<\/summary>/);
+ assert.doesNotMatch(h.root.innerHTML,/data-agent-section="flow"/);
+ assert.ok(h.calls.every(([a])=>['screening.status','screening.list'].includes(a)));h.ui.leave();
+ const missing=harness(undefined,{connection:{...connection,modelConfigured:false}});await missing.open();
+ assert.match(missing.root.innerHTML,/<details class="panel screening-connection" open>/);
+ assert.match(missing.root.innerHTML,/真实筛选暂不能开始/);missing.ui.leave();
+ const failed=harness(()=>run({settings:{plan_error:'MODEL_AUTH_ERROR'}}));await failed.open();await failed.click('select','r1');
+ assert.match(failed.root.innerHTML,/<details class="panel screening-connection" open>/);
+ assert.match(failed.root.innerHTML,/服务请求需处理/);
+ assert.ok(failed.calls.every(([a])=>['screening.status','screening.list','screening.get'].includes(a)));failed.ui.leave();
+});
+
+test('history formats labels but retains raw timestamps, task identity and read-only selection',async()=>{
+ const raw='2026-11-24T03:24:14.931Z';
+ const h=harness(undefined,{items:[{id:'r1',status:'complete',created_at:raw}]});await h.open();
+ const match=h.root.innerHTML.match(/<button[^>]*data-screening-action="select"[^>]*>[^<]*<\/button>/)?.[0];
+ assert.ok(match);assert.ok(match.includes('data-candidate="r1"'));assert.ok(match.includes(`title="${raw}"`));
+ assert.match(match,/>任务完成 · 11-\d{2} \d{2}:\d{2}<\/button>/);
+ assert.ok(!match.split('>')[1].includes(raw));
+ await h.click('select','r1');assert.deepEqual(h.calls.find(([a])=>a==='screening.get')[1],{run_id:'r1',sort:'recommendation',offset:0});
+ assert.ok(h.calls.every(([a])=>['screening.status','screening.list','screening.get'].includes(a)));h.ui.leave();
+});
