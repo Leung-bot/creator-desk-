@@ -101,8 +101,7 @@ test('business results answer four questions with located original quotes, metri
   assert.match(html, /Outdoor product tests match the brief/);
   assert.match(html, /<blockquote>I tested the speaker outdoors\.\nIt stayed clear\./);
   assert.match(html, /查看原文来源/);
-  assert.match(html, /频道设置地区：US · 受众地区：未知/);
-  assert.match(html, /设置地区不代表受众地区/);
+  assert.match(html, /频道自设地区：US/);
   assert.match(html, /data-screening-action="prepare_attach"/);
   assert.doesNotMatch(html, /data-screening-action="attach"/);
 });
@@ -124,10 +123,9 @@ test('results keep the server page order, including interleaved groups, and do n
   assert.ok(html.indexOf('data-result-candidate="low"') < html.indexOf('data-result-candidate="high"'));
   assert.ok(html.indexOf('data-result-candidate="high"') < html.indexOf('data-result-candidate="middle"'));
   assert.match(html, /当前展示 51—53 位/);
-  assert.match(html, /全任务待人工复核：优先 62 · 备选 12/);
+  assert.match(html, /待人工复核：优先 62 · 备选 12/);
   const position = renderScreeningResults(run({candidates: rows, sort: 'position', resultCounts: undefined}));
-  assert.match(position, /以下按当前页展示/);
-  assert.doesNotMatch(position, /全任务待人工复核：/);
+  assert.doesNotMatch(position, /待人工复核：/);
 });
 
 test('transient, rejected and attached candidates do not masquerade as completed recommendations', () => {
@@ -172,7 +170,7 @@ test('source tags preserve multiple discovery queries without treating recall as
     candidates: [ready('multi', {discovery: {origins: [{queryId: 'q1', videoUrl: sourceUrl}, {queryId: 'q2', matchedVideoId: '12345678901'}]}})]
   }));
   assert.match(html, />camping speaker<\/a>/); assert.match(html, />outdoor audio<\/a>/);
-  assert.match(html, /检索命中是发现线索，不是匹配结论的引用证据/);
+  assert.match(html, /来源：YouTube 检索命中/);
   assert.match(renderScreeningResults(run()), /来源：手动导入/);
 });
 
@@ -246,7 +244,7 @@ test('controller uses server recommendation pages and sort tokens, then resets t
     await h.sort('position');
     assert.deepEqual(h.calls.at(-1)[1], {run_id: 'r1', offset: 0, sort: 'position'});
     assert.match(h.html(), /排序已切换，已返回第一页/);
-    assert.match(h.html(), /以下按当前页展示/);
+    assert.doesNotMatch(h.html(), /待人工复核：/);
   } finally {h.ui.leave();}
 });
 

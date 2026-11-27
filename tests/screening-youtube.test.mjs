@@ -121,10 +121,10 @@ test('search reuses sanitized quota, redirect, timeout and network handling with
 test('channel summaries deduplicate requests, preserve input order and leave removed channels absent',async()=>{
  const id1='UC'+'Ab'.repeat(11),id2=discoveryChannel(2),missing=discoveryChannel(3);
  const input=[' '+id1+' ',id2,id1,missing],before=[...input];
- const h=setup([items({id:id2,snippet:{title:'Hidden',customUrl:'@hidden'},statistics:{hiddenSubscriberCount:true,subscriberCount:'123'},private:secret},{id:id1,snippet:{title:'Known',customUrl:'@known',country:'US'},statistics:{subscriberCount:'0'}})]);
- assert.deepEqual(await h.api.getChannelsSummary(input),[{id:id1,title:'Known',handle:'@known',declaredCountry:'US',subscribers:0},{id:id2,title:'Hidden',handle:'@hidden',declaredCountry:null,subscribers:null}]);
+ const h=setup([items({id:id2,snippet:{title:'Hidden',customUrl:'@hidden'},statistics:{hiddenSubscriberCount:true,subscriberCount:'123'},contentDetails:{relatedPlaylists:{uploads:'UUhidden'}},private:secret},{id:id1,snippet:{title:'Known',customUrl:'@known',country:'US'},statistics:{subscriberCount:'0'},contentDetails:{relatedPlaylists:{uploads:'UUknown'}}})]);
+ assert.deepEqual(await h.api.getChannelsSummary(input),[{id:id1,title:'Known',handle:'@known',declaredCountry:'US',subscribers:0,uploadsId:'UUknown'},{id:id2,title:'Hidden',handle:'@hidden',declaredCountry:null,subscribers:null,uploadsId:'UUhidden'}]);
  assert.deepEqual(input,before);assert.equal(h.calls.length,1);
- assert.equal(h.calls[0].url.pathname,'/youtube/v3/channels');assert.deepEqual(Object.fromEntries(h.calls[0].url.searchParams),{part:'snippet,statistics',id:[id1,id2,missing].join(','),key:secret});
+ assert.equal(h.calls[0].url.pathname,'/youtube/v3/channels');assert.deepEqual(Object.fromEntries(h.calls[0].url.searchParams),{part:'snippet,statistics,contentDetails',id:[id1,id2,missing].join(','),key:secret});
  const empty=setup([]);assert.deepEqual(await empty.api.getChannelsSummary([]),[]);assert.equal(empty.calls.length,0);
  const gone=setup([items()]);assert.deepEqual(await gone.api.getChannelsSummary([id1]),[]);assert.equal(gone.calls.length,1);
 });
@@ -140,6 +140,6 @@ test('channel summary batches bound and validate every ID before making one requ
 test('channel summary foreign, duplicate or malformed rows fail and missing metrics stay unknown',async()=>{
  const id=discoveryChannel(1),row={id,snippet:{title:'Known',country:' '}};
  for(const rows of [[{...row,id:discoveryChannel(2)}],[row,row],[{...row,snippet:{}}],[{...row,snippet:{title:'Known',customUrl:2}}]]){const h=setup([items(...rows)]);await assert.rejects(h.api.getChannelsSummary([id]),code('YOUTUBE_RESPONSE'));assert.equal(h.calls.length,1);}
- const h=setup([items(row)]);assert.deepEqual(await h.api.getChannelsSummary([id]),[{id,title:'Known',handle:'',declaredCountry:null,subscribers:null}]);
+ const h=setup([items(row)]);assert.deepEqual(await h.api.getChannelsSummary([id]),[{id,title:'Known',handle:'',declaredCountry:null,subscribers:null,uploadsId:null}]);
  const denied=setup([Response.json({error:{message:secret,errors:[{reason:'quotaExceeded'}]}},{status:403})]);await assert.rejects(denied.api.getChannelsSummary([id]),code('YOUTUBE_QUOTA'));assert.equal(denied.calls.length,1);
 });

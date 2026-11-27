@@ -1,10 +1,9 @@
-import { candidateFreshness } from './screening-results.mjs?v=feishu1';
-
-const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { esc } from './shared/html.mjs';
+import { candidateFreshness } from './screening-results.mjs?v=ui3';
 const labels={min_subscribers:'订阅数下限',max_subscribers:'订阅数上限',min_average_views:'最近 10 条均播下限',declared_countries:'频道自设地区'};
 
 export function hardFilterFields(filters={}) {
-  return `<fieldset class="screening-hard-filters"><legend>深筛前执行的硬条件</legend><p class="field-help">只填写本次明确要求的数值；留空表示不限制。播放门槛按最近 10 条公开上传的有效播放数计算，包含不同视频形式；不足 10 个有效样本会暂缓入队。频道自设地区不代表受众地区或实际居住地。</p>${['min_subscribers','max_subscribers','min_average_views'].map(key=>`<label>${labels[key]}<input name="hard_filter_${key}" type="number" min="0" max="9007199254740991" step="${key==='min_average_views'?'any':'1'}" value="${esc(filters[key])}"></label>`).join('')}<label>允许的频道自设地区（国家代码）<input name="hard_filter_declared_countries" maxlength="100" value="${esc(filters.declared_countries?.join(', '))}" placeholder="例如 US；多个用逗号分隔"></label><p class="field-help">确认后程序按这些值过滤，Agent 继续核对品类及其他明确要求；待核实事项不会自动成为淘汰条件。</p></fieldset>`;
+  return `<fieldset class="screening-hard-filters"><legend>深筛前硬条件</legend><p class="field-help">留空表示不限制（按最近 10 条公开上传及频道公开字段过滤）。</p>${['min_subscribers','max_subscribers','min_average_views'].map(key=>`<label>${labels[key]}<input name="hard_filter_${key}" type="number" min="0" max="9007199254740991" step="${key==='min_average_views'?'any':'1'}" value="${esc(filters[key])}"></label>`).join('')}<label>允许的频道自设地区（国家代码）<input name="hard_filter_declared_countries" maxlength="100" value="${esc(filters.declared_countries?.join(', '))}" placeholder="例如 US；多个用逗号分隔"></label></fieldset>`;
 }
 
 export function readHardFilters(read) {
@@ -118,7 +117,7 @@ export function filterProgress(filtering,{candidates=[],viewKey='filter',compact
     const name=names.get(row.channelId),status=rowStatus(row.status),subscribers=actual(row,['min_subscribers','max_subscribers']),views=actual(row,['min_average_views']),country=actual(row,['declared_countries']);
     const shortId=row.channelId.slice(0,8)+'…'+row.channelId.slice(-4);
     return `<tr data-filter-row="${status}"><td class="filter-channel"><a href="https://www.youtube.com/channel/${esc(row.channelId)}" target="_blank" rel="noopener noreferrer" aria-label="查看 ${esc(name || row.channelId)} 的 YouTube 频道" title="${esc(name || row.channelId)}"><span class="filter-channel-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><rect x="2.5" y="4.5" width="15" height="11" rx="3" stroke="currentColor"/><path d="m8.5 7 4.5 3-4.5 3V7Z" fill="currentColor"/></svg></span><span class="filter-channel-copy"><span class="filter-channel-name${name?'':' is-fallback filter-channel-id'}">${esc(name || shortId)}</span>${name?`<span class="filter-channel-id">${esc(shortId)}</span>`:''}</span></a></td><td class="filter-number filter-subscribers" data-label="订阅数"${numeric(subscribers)?` title="${esc(preciseFormat.format(subscribers))}"`:''}>${formatCompactFilterNumber(subscribers)}</td><td class="filter-number filter-views" data-label="近 10 条均播"${numeric(views)?` title="${esc(preciseFormat.format(views))}"`:''}>${formatCompactFilterNumber(views)}</td><td class="filter-country" data-label="自设地区">${esc(formatValue(country))}</td><td class="filter-outcome"><span class="filter-badge" data-status="${status}">${statuses[status]}</span><span class="filter-reason" data-status="${status}">${esc(rowReason(row))}</span></td></tr>`;
-  }).join('')}<tr data-filter-empty${rows.length?' hidden':''}><td colspan="5">当前状态暂无频道</td></tr></tbody></table></div><p class="filter-table-note">频道自设地区不代表受众分布。未查播放仅列在“全部”，不计入不达标。</p></div></details></section>`;
+  }).join('')}<tr data-filter-empty${rows.length?' hidden':''}><td colspan="5">当前状态暂无频道</td></tr></tbody></table></div></div></details></section>`;
 }
 
 function setFilterStatus(view,status,{focus=false,resetScroll=true}={}) {

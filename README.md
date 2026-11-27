@@ -72,7 +72,7 @@ npm run install:ci
 npm run build
 ```
 
-首次运行还需按 [运行指南](docs/youtube-screening-setup.md) 应用已有四份本地迁移与合成种子。已有依赖或数据库可跳过已完成的步骤，不要重放建表 SQL。
+首次运行还需按 [运行指南](docs/youtube-screening-setup.md) 应用 `0000`–`0004` 共五份本地迁移与合成种子。已有依赖或数据库可跳过已完成的步骤；旧库需补齐 `0004` 身份索引迁移，不要重放建表 SQL。
 
 ```sh
 npm run dev -- --hostname 127.0.0.1 --port 5173

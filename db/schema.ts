@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 export const members = sqliteTable('crm_members', {
   id: text('id').primaryKey(), email: text('email').notNull(), userId: text('user_id'), name: text('name').notNull(),
   role: text('role').notNull().default('member'), active: integer('active').notNull().default(1), createdAt: text('created_at').notNull()
@@ -17,19 +17,26 @@ export const creators = sqliteTable('crm_creators', {
   refusalReason: text('refusal_reason').notNull().default(''), note: text('note').notNull().default(''),
   createdAt: text('created_at').notNull(), updatedAt: text('updated_at').notNull(), version: integer('version').notNull().default(1)
 },t=>[index('crm_creator_email').on(t.email),uniqueIndex('crm_creator_account').on(t.platform,t.handle).where(sql`${t.handle} <> ''`),uniqueIndex('crm_creator_profile').on(t.profileUrl).where(sql`${t.profileUrl} <> ''`),uniqueIndex('crm_creator_unique_email').on(t.email).where(sql`${t.email} <> ''`)]);
+export const creatorIdentities = sqliteTable('crm_creator_identities', {
+  identityKey: text('identity_key').notNull(),
+  creatorId: text('creator_id').notNull().references(() => creators.id, { onDelete: 'cascade' }),
+}, t => [
+  primaryKey({ columns: [t.identityKey, t.creatorId] }),
+  index('crm_creator_identity_creator').on(t.creatorId),
+]);
 export const links = sqliteTable('crm_links', {
   id:text('id').primaryKey(),creatorId:text('creator_id').notNull().references(()=>creators.id),projectId:text('project_id').notNull().references(()=>projects.id),
   ownerId:text('owner_id').notNull().references(()=>members.id),status:text('status').notNull().default('待联系'),quote:text('quote').notNull().default(''),currency:text('currency').notNull().default('USD'),
   nextFollowup:text('next_followup').notNull().default(''),note:text('note').notNull().default(''),archivedAt:text('archived_at'),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),version:integer('version').notNull().default(1)
-},t=>[uniqueIndex('crm_creator_project').on(t.creatorId,t.projectId),index('crm_followup').on(t.nextFollowup)]);
+},t=>[uniqueIndex('crm_creator_project').on(t.creatorId,t.projectId),index('crm_followup').on(t.nextFollowup),index('crm_link_project').on(t.projectId,t.archivedAt)]);
 export const activities = sqliteTable('crm_activities', {
   id:text('id').primaryKey(),creatorId:text('creator_id').notNull().references(()=>creators.id),projectId:text('project_id').references(()=>projects.id),
   actorId:text('actor_id').notNull().references(()=>members.id),kind:text('kind').notNull(),subject:text('subject').notNull().default(''),body:text('body').notNull(),occurredAt:text('occurred_at').notNull(),createdAt:text('created_at').notNull(),
   source:text('source').notNull().default('manual'),externalId:text('external_id')
-},t=>[index('crm_activity_creator').on(t.creatorId,t.occurredAt),uniqueIndex('crm_external_message').on(t.source,t.externalId)]);
+},t=>[index('crm_activity_creator').on(t.creatorId,t.occurredAt),index('crm_activity_project').on(t.projectId,t.occurredAt),uniqueIndex('crm_external_message').on(t.source,t.externalId)]);
 export const audit = sqliteTable('crm_audit', {
   id:text('id').primaryKey(),actorId:text('actor_id').notNull(),action:text('action').notNull(),entityType:text('entity_type').notNull(),entityId:text('entity_id').notNull(),summary:text('summary').notNull(),createdAt:text('created_at').notNull()
-});
+},t=>[index('crm_audit_time').on(t.createdAt)]);
 export const mailboxes = sqliteTable('crm_mailboxes', {
   id:text('id').primaryKey(), ownerId:text('owner_id').notNull().references(()=>members.id), provider:text('provider').notNull().default('gmail'),
   email:text('email').notNull(), tokenCipher:text('token_cipher').notNull(), scopes:text('scopes').notNull(), status:text('status').notNull().default('connected'),
@@ -60,7 +67,7 @@ export const screeningRuns = sqliteTable('screening_runs', {
   activeUntil:integer('active_until').notNull().default(20), batchCalls:integer('batch_calls').notNull().default(0), reservedCalls:integer('reserved_calls').notNull().default(0), plannerCalls:integer('planner_calls').notNull().default(0),
   leaseToken:text('lease_token'), leaseUntil:integer('lease_until').notNull().default(0), leaseStage:text('lease_stage'), leaseModelReserved:integer('lease_model_reserved').notNull().default(0),
   version:integer('version').notNull().default(1), createdAt:text('created_at').notNull(), updatedAt:text('updated_at').notNull()
-}, t=>[uniqueIndex('screening_request').on(t.ownerId,t.requestId)]);
+}, t=>[uniqueIndex('screening_request').on(t.ownerId,t.requestId),index('screening_run_project').on(t.projectId,t.createdAt)]);
 export const screeningCandidates = sqliteTable('screening_candidates', {
   id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>screeningRuns.id),position:integer('position').notNull(),inputKey:text('input_key').notNull(),channelId:text('channel_id'),
   stage:text('stage').notNull(),bodyJson:text('body_json').notNull(),rework:integer('rework').notNull().default(0),modelCalls:integer('model_calls').notNull().default(0),
@@ -68,4 +75,4 @@ export const screeningCandidates = sqliteTable('screening_candidates', {
 },t=>[uniqueIndex('screening_input').on(t.runId,t.inputKey),uniqueIndex('screening_channel').on(t.runId,t.channelId).where(sql`${t.channelId} IS NOT NULL`),index('screening_position').on(t.runId,t.position)]);
 export const screeningEvents = sqliteTable('screening_events', {
   id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>screeningRuns.id),candidateId:text('candidate_id'),actorId:text('actor_id').notNull(),kind:text('kind').notNull(),role:text('role'),summaryJson:text('summary_json').notNull(),createdAt:text('created_at').notNull()
-},t=>[index('screening_event_time').on(t.runId,t.createdAt)]);
+},t=>[index('screening_event_time').on(t.runId,t.createdAt),index('screening_event_candidate').on(t.runId,t.candidateId,t.createdAt),index('screening_event_kind').on(t.runId,t.kind)]);

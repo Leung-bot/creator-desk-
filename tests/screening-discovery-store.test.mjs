@@ -153,6 +153,12 @@ test('a DNC match added after snapshot read prevents the entire queue write',()=
  await reject(enqueue(ctx,r,lease.leaseToken),'CONFLICT');assert.equal(ctx.sqlite.prepare('SELECT count(*) n FROM screening_candidates').get().n,0);
  r=await enqueue(ctx,r,lease.leaseToken);assert.equal(r.total,0);assert.equal(r.settings.discovery.phase,'empty');
 }));
+test('unrelated creator writes during enqueue do not cause false identity conflicts',()=>withScreeningDb(async ctx=>{
+ let r=await hydrate(ctx,await search(ctx,await ready(ctx),[channel(1)]));const lease=await freeze(ctx,r),batch=ctx.db.batch;let once=true;
+ ctx.db.batch=async statements=>{if(once&&statements.length===5){once=false;await operate(ctx.db,ctx.admin,'creator.save',{name:'Unrelated channel',platform:'YouTube',profile_url:'https://youtube.com/channel/'+channel(999)});}return batch(statements);};
+ r=await enqueue(ctx,r,lease.leaseToken);
+ assert.equal(r.total,1);assert.equal(r.candidates[0].channel_id,channel(1));
+}));
 test('permission loss during reservation or queue activation cannot commit operations or audits',()=>withScreeningDb(async ctx=>{
  let r=await ready(ctx),lease=await store.claimStep(ctx.db,ctx.actor,{runId:r.id,version:r.version,kind:'discover'}),batch=ctx.db.batch;let once=true;
  ctx.db.batch=async statements=>{if(once){once=false;ctx.sqlite.prepare("UPDATE crm_members SET role='viewer' WHERE id=?").run(ctx.actor.id);}return batch(statements);};

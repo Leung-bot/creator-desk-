@@ -8,6 +8,9 @@ export type ChatGPTUser = {
   fullName: string | null;
 };
 
+// Trust boundary: these headers are injected and stripped by the hosting gateway.
+// Never expose this worker directly to the public internet without an authenticating
+// proxy that overwrites or removes client-supplied oai-authenticated-* headers.
 const USER_ID_HEADER = "oai-authenticated-user-id";
 const USER_EMAIL_HEADER = "oai-authenticated-user-email";
 const USER_FULL_NAME_HEADER = "oai-authenticated-user-full-name";

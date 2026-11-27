@@ -38,7 +38,7 @@ test('backup preserves zero-candidate discovery and its reserved search without 
  const before=ctx.sqlite.prepare('SELECT * FROM screening_runs WHERE id=?').get(r.id),changes=ctx.sqlite.prepare('SELECT total_changes() n').get().n;
  const backup=await exportFullBackup(snapshotDb(ctx),ctx.admin),saved=backup.tables.screening_runs.find(row=>row.id===r.id);
  assert.deepEqual({...saved},{...before});assert.equal(JSON.parse(saved.settings_json).discovery.attempts[0].state,'reserved');assert.equal(backup.tables.screening_candidates.length,0);
- assert.equal(backup.schema_migration,'0003_colorful_pixie');assert.equal(ctx.sqlite.prepare('SELECT total_changes() n').get().n,changes);
+ assert.equal(backup.schema_migration,'0004_identity_and_indexes');assert.equal(ctx.sqlite.prepare('SELECT total_changes() n').get().n,changes);
 }));
 test('backup excludes login credentials and exports readable mail only for the requesting owner',()=>withScreeningDb(async ctx=>{
   const key=await mailFixture(ctx),result=await exportFullBackup(snapshotDb(ctx),ctx.admin,{encryptionKey:key}),serialized=JSON.stringify(result);

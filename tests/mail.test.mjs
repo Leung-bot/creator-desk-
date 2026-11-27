@@ -376,3 +376,35 @@ test('provider requests stay on Google endpoints, timeout sends are classified a
   const failing = new Gmail(config, async () => { throw Error('private implementation details'); });
   await assert.rejects(() => failing.send('token', 'raw'), error => error.details.code === 'send_unknown' && !error.message.includes('private implementation'));
 });
+test('adding or removing a creator does not reset 30-day scan for previously synced contacts', async () => {
+  await connect();
+  const queries = [];
+  fake.list = async (_token, query) => { queries.push(query); return { messages: [] }; };
+  // Initial baseline sync scans alex@example.com for 30 days.
+  const first = await call(alice, 'sync');
+  assert.equal(first.complete, true);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /from:alex@example\.com/);
+  const initialAfter = Number(queries[0].match(/^after:(\d+)/)[1]);
+
+  // Add a second creator: backfill should query ONLY the new creator for 30 days, then incremental pass uses recent after.
+  await operate(db, alice, 'creator.save', { name: 'Maya', platform: 'YouTube', handle: 'maya', email: 'maya@example.com' });
+  const backfill = await call(alice, 'sync');
+  assert.equal(backfill.complete, false);
+  assert.match(queries[1], /from:maya@example\.com/);
+  assert.ok(!queries[1].includes('alex@example.com'), 'existing contact must not be rescanned for 30 days');
+  const incremental = await call(alice, 'sync');
+  assert.equal(incremental.complete, true);
+  assert.match(queries[2], /from:alex@example\.com/);
+  assert.match(queries[2], /from:maya@example\.com/);
+  const incrementalAfter = Number(queries[2].match(/^after:(\d+)/)[1]);
+  assert.ok(incrementalAfter > initialAfter + 86400, 'incremental scan preserves recent cursor instead of resetting 30 days');
+
+  // Removing a creator keeps the incremental cursor without resetting 30 days.
+  await operate(db, boss, 'creator.delete', { id: creatorId, confirm: 'Alex' });
+  const afterRemove = await call(alice, 'sync');
+  assert.equal(afterRemove.complete, true);
+  assert.match(queries[3], /from:maya@example\.com/);
+  const postRemoveAfter = Number(queries[3].match(/^after:(\d+)/)[1]);
+  assert.ok(postRemoveAfter >= incrementalAfter, 'removing a creator must not reset scan window to 30 days');
+});

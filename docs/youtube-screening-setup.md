@@ -22,7 +22,10 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_rainy_wildside.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_youtube_screening.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_colorful_pixie.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_identity_and_indexes.sql
 ```
+
+迁移 `0004_identity_and_indexes.sql` 创建达人身份索引，当前源码的档案写入和筛选核对依赖这张表。已有本地库也需确认已应用 `0004`；不要重新执行 `0000`–`0003`，也不要删除现有数据库。
 
 接着导入仅供本地使用的合成管理员和项目：
 

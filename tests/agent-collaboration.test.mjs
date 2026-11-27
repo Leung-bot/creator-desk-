@@ -5,7 +5,7 @@ import { installAgentDom } from './helpers/agent-dom.mjs';
 const run=(extra={})=>({mode:'live',status:'running',settings:{rubric_confirmed:true},rubric:{product:'Speaker',content_goal:'Review',explicit_requirements:[]},candidates:[{id:'c',stage:'research',body:{channel:{title:'Creator'},videos:Array(10).fill({})}}],events:[],...extra});
 test('shows an honest workflow before creation and no fabricated model output',()=>{const html=agentCollaboration(null);assert.match(html,/Agent 协作/);assert.match(html,/新建或选择/);assert.doesNotMatch(html,/已有结果/);});
 test('recovered unknown outcome uses persisted failed stage even without role events',()=>{const html=agentCollaboration(run({candidates:[{id:'c',stage:'unknown_outcome',body:{failedStage:'research',errorCode:'MODEL_OUTCOME_UNKNOWN'}}],events:[{candidate_id:'c',kind:'lease_expired',role:null,summary:{}}]}));assert.match(html,/data-agent="researcher" data-state="结果未知"/);assert.match(html,/请求结果未知/);});
-test('current stage does not imply completed output and paid events are not completion',()=>{const html=agentCollaboration(run({events:[{kind:'model',candidate_id:'c',role:'researcher',summary:{model:'test'}}]}));assert.match(html,/data-agent="researcher" data-state="当前步骤"/);assert.doesNotMatch(html,/data-state="已有结果"/);assert.match(html,/等待执行/);});
+test('current stage does not imply completed output and paid events are not completion',()=>{const html=agentCollaboration(run({events:[{kind:'model',candidate_id:'c',role:'researcher',summary:{model:'test'}}]}));assert.match(html,/data-agent="researcher" data-state="当前步骤"/);assert.doesNotMatch(html,/data-state="已有结果"/);assert.match(html,/模型响应记录/);});
 test('shows newest error on the failed role while later roles remain pending',()=>{const html=agentCollaboration(run({candidates:[{id:'c',stage:'failed',body:{research:{notes:['valid'],missing:[]},error:'invalid'}}],events:[{candidate_id:'c',role:'analyst',created_at:'2026-02-02',summary:{code:'MODEL_SCHEMA'}},{candidate_id:'c',role:'researcher',created_at:'2026-02-01',summary:{code:'MODEL_SCHEMA'}}]}));assert.match(html,/data-agent="analyst" data-state="失败"/);assert.match(html,/data-agent="researcher" data-state="已有结果"/);assert.match(html,/data-agent="reviewer" data-state="待执行"/);});
 test('escapes public text, explains rework, and never exposes expired prose',()=>{const candidate={id:'c',stage:'human',rework:1,body:{channel:{title:'<script>x</script>'},review:{action:'request_evidence',reason:'More evidence',requests:['expand']}}};let html=agentCollaboration(run({mode:'demo',candidates:[candidate]}));assert.match(html,/合成脚本示例/);assert.match(html,/退回补查资料/);assert.match(html,/返工 1/);assert.doesNotMatch(html,/<script>/);html=agentCollaboration(run({candidates:[{...candidate,stage:'expired'}]}));assert.doesNotMatch(html,/More evidence/);assert.match(html,/资料已过期/);});
 test('recovered candidate keeps historical errors in the timeline without showing a failed role',()=>{
@@ -46,7 +46,7 @@ test('task-only records expose actual search and handoff events before any candi
     {id: 'e1', kind: 'search', candidate_id: null, created_at: '2026-11-01', summary: {action: 'reserved', queryId: 'q1', attemptId: 'attempt-one', searchCalls: 1}},
     {id: 'e2', kind: 'search', candidate_id: null, created_at: '2026-11-02', summary: {action: 'completed', queryId: 'q1', count: 3, returnedVideos: 4}}
   ]}), {scope: 'task'});
-  assert.match(html, /YouTube 程序召回/); assert.match(html, /不是第五个模型 Agent/);
+  assert.match(html, /YouTube 程序召回/); assert.match(html, /YouTube 资料流程/);
   assert.match(html, /搜索已预约 2 \/ 5 次/); assert.match(html, /camping speaker review/);
   assert.match(html, /返回视频 4/); assert.match(html, /进入深筛队列/);
   assert.ok(html.indexOf('预约搜索') < html.indexOf('搜索结果已保存'));
@@ -77,7 +77,7 @@ test('candidate provenance keeps separate safe search sources, original quotes a
   assert.match(html, /来源：YouTube 检索命中/); assert.match(html, /camping speaker review<\/a>/);
   assert.match(html, /<blockquote>outdoor speaker/); assert.match(html, /退回补查资料/); assert.match(html, /返工 1/);
   assert.match(html, /data-agent="researcher" data-state="当前步骤"/);
-  assert.match(html, /已保存反馈不等于返工已完成/);
+  assert.match(html, /审查意见已交回研究或分析步骤，以当前阶段和后续事件为准/);
   assert.doesNotMatch(html, /href="https:\/\/youtube.com\/redirect|<Creator>/);
 });
 
@@ -96,15 +96,14 @@ test('manual, old and demo tasks never fabricate active search activity', () => 
   const manual = agentCollaboration(run(), {scope: 'task'});
   assert.match(manual, /手动导入/); assert.doesNotMatch(manual, /搜索已预约 0/);
   const old = agentCollaboration(run({sourceType: 'discover'}), {scope: 'task'});
-  assert.match(old, /旧记录未返回召回详情/);
+  assert.match(old, /未记录召回详情/);
   const demo = agentCollaboration(run({mode: 'demo'}));
   assert.match(demo, /合成脚本示例/); assert.doesNotMatch(demo, /href="https:/);
 });
 
 test('history windows and unknown metrics stay explicit even if no task event was returned', () => {
   const html = agentCollaboration(discover({events: []}), {scope: 'candidate', candidate: {id: 'selected', stage: 'research', body: {}}, candidateEvents: Array.from({length: 100}, (_, i) => ({id: 'e' + i, candidate_id: 'selected', kind: 'model', role: 'researcher', summary: {model: 'reported'}}))});
-  assert.match(html, /当前返回窗口没有执行记录/);
-  assert.match(html, /候选事件可能挤出较早的任务事件/);
+  assert.match(html, /当前暂无执行记录/);
   assert.match(html, /已达到显示窗口上限/);
   assert.match(html, /返回总 tokens：未知/); assert.match(html, /当前 未知 条视频/);
 });
@@ -190,6 +189,6 @@ test('six-step guide is folded by default and keeps program recall distinct from
  assert.doesNotMatch(html,/data-agent-section="flow" open/);
  const guide=html.match(/<ol class="agent-route">([\s\S]*?)<\/ol>/)?.[1];
  assert.equal((guide.match(/<li>/g)??[]).length,6);
- assert.match(html,/YouTube 程序召回并核验频道/);
- assert.match(html,/不是模型 Agent/);assert.match(html,/data-workflow="youtube"/);
+ assert.match(html,/YouTube 资料流程/);
+ assert.doesNotMatch(html,/data-agent="youtube"/);assert.match(html,/data-workflow="youtube"/);
 });

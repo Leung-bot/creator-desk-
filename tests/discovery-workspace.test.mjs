@@ -69,9 +69,10 @@ test('discovery is one brief field and manual retains two textareas with escaped
  assert.equal((screeningForm({brief:'Manual'}).match(/<textarea/g)??[]).length,2);
 });
 test('creation drafts stay isolated across project and source switches without paid calls',async()=>{
- const h=harness();await h.open();h.input('create',{brief_override:'Discover A',targetCount:7});await h.click('source_manual');h.input('create',{brief_override:'Manual A',input_text:'@creator-a'});
- await h.open('p2');assert.match(h.root.innerHTML,/Brief B/);assert.doesNotMatch(h.root.innerHTML,/Discover A|Manual A|creator-a/);h.input('create',{brief_override:'Discover B',targetCount:9});
- await h.open('p1');assert.match(h.root.innerHTML,/Discover A/);assert.match(h.root.innerHTML,/value="7"/);await h.click('source_manual');assert.match(h.root.innerHTML,/Manual A/);assert.match(h.root.innerHTML,/@creator-a/);
+ const h=harness();await h.open();assert.doesNotMatch(h.root.innerHTML,/source_manual|导入已有达人/);
+ h.input('create',{brief_override:'Discover A',targetCount:7});await h.click('source_nox');
+ await h.open('p2');assert.match(h.root.innerHTML,/Brief B/);assert.doesNotMatch(h.root.innerHTML,/Discover A/);h.input('create',{brief_override:'Discover B',targetCount:9});
+ await h.open('p1');assert.match(h.root.innerHTML,/Discover A/);assert.match(h.root.innerHTML,/value="7"/);
  assert.ok(h.calls.every(([a])=>['screening.status','screening.list'].includes(a)));h.ui.leave();
 });
 test('configuration and write permissions block programmatic creation and planning as well as buttons',async()=>{
@@ -112,7 +113,7 @@ test('blank, duplicate and invalid scope drafts never reach confirmation and que
 });
 test('empty-result edits cannot change confirmed rubric or silently exceed the remaining search budget',async()=>{
  const current=run({settings:{rubric_confirmed:true},discovery:{...run().discovery,phase:'empty',planRevision:1,searchCalls:{limit:5,reserved:4,remaining:1,completed:4,unknown:0}}});
- const h=harness(async a=>a==='screening.confirm_discovery'?{...current,status:'discovering'}:current);await h.open();await h.click('select','r1');assert.doesNotMatch(h.root.innerHTML,/name="product"/);assert.match(h.root.innerHTML,/本任务还可预约 1 次/);
+ const h=harness(async a=>a==='screening.confirm_discovery'?{...current,status:'discovering'}:current);await h.open();await h.click('select','r1');assert.doesNotMatch(h.root.innerHTML,/name="product"/);assert.match(h.root.innerHTML,/剩余可预约 1 次/);
  await h.submit('discovery');assert.equal(h.calls.filter(([a])=>a==='screening.confirm_discovery').length,0);
  await h.click('remove_query','1');await h.click('add_query');assert.equal((h.root.innerHTML.match(/<fieldset class="discovery-query"/g)??[]).length,1);
  await h.submit('discovery',{query_q_0:'revised speaker query',product:'Forged changed product'});assert.deepEqual(h.calls.find(([a])=>a==='screening.confirm_discovery')[1].rubric,rubric);h.ui.leave();
@@ -171,7 +172,6 @@ test('connection and workflow disclosures stay folded while configuration issues
  const h=harness();await h.open();
  assert.match(h.root.innerHTML,/<details class="panel screening-connection" ><summary/);
  assert.match(h.root.innerHTML,/data-tone="success"[^>]*>[\s\S]*?服务已配置 · synthetic-model/);
- assert.match(h.root.innerHTML,/<details class="panel"><summary>了解筛选流程<\/summary>/);
  assert.doesNotMatch(h.root.innerHTML,/data-agent-section="flow"/);
  assert.ok(h.calls.every(([a])=>['screening.status','screening.list'].includes(a)));h.ui.leave();
  const missing=harness(undefined,{connection:{...connection,modelConfigured:false}});await missing.open();

@@ -15,9 +15,9 @@ function dom() {
   const nodes = new Map(), handlers = new Map(), downloads = [];
   function node(selector) {
     if (!nodes.has(selector)) nodes.set(selector, {
-      id: selector.slice(1), innerHTML: '', textContent: '', disabled: false,
+      id: selector.slice(1), innerHTML: '', textContent: '', disabled: false, open: false,
       classList: { add() {}, remove() {} },
-      addEventListener() {}, close() {}, showModal() {},
+      addEventListener() {}, close() { this.open = false; }, showModal() { this.open = true; },
     });
     return nodes.get(selector);
   }
@@ -390,4 +390,71 @@ test('partial mail body guidance covers unavailable content as well as long cont
   await h.ui.loadCreator('c1');
   await h.click({ mail: 'open', id: 'partial' });
   assert.match(h.modals.at(-1)[2], /部分正文未能显示，完整内容请在 Gmail 查看/);
+});
+
+test('header guide button opens the consolidated usage guide modal with workflow and boundary notes', async () => {
+  const workspaceHtml = readFileSync(new URL('../public/workspace.html', import.meta.url), 'utf8');
+  assert.match(workspaceHtml, /id="openGuide"[^>]*><span>使用说明<\/span>/);
+  const h = await crmHarness();
+  await h.dispatch('click', { id: 'openGuide', dataset: {}, closest() { return this; }, hasAttribute() { return false; } });
+  const modal = h.node('#modal');
+  assert.equal(modal.open, true);
+  assert.match(modal.innerHTML, /使用说明/);
+  assert.match(modal.innerHTML, /AI 达人发现与筛选/);
+  assert.match(modal.innerHTML, /最近 10 条公开上传/);
+  assert.match(modal.innerHTML, /不代表口播语言或受众分布/);
+  assert.match(modal.innerHTML, /最多 5 次搜索预约/);
+  assert.match(modal.innerHTML, /邮件工作台（飞书邮箱 \/ Gmail）/);
+  assert.match(modal.innerHTML, /仅连接邮箱本人可见/);
+});
+
+test('mail workbench exposes quick Feishu Mail entry, setup checklist and connect payload', async () => {
+  const d = dom(), requests = [], modals = [], navigated = [];
+  const data = { creators: [], projects: [], links: [] };
+  const h = {
+    esc: value => String(value ?? ''), glyph: () => '',
+    action: (label, attrs) => `<button ${attrs}>${label}</button>`,
+    badge: String, heading: String, empty: String, dateTime: String,
+    openModal: (...args) => modals.push(args), toast() {},
+    getData: () => data, getView: () => 'mail', getSelectedId: () => '',
+    canEdit: () => true, isAdmin: () => true,
+    render() {}, refresh: async () => {}, go() {}, isBusy: () => false, setBusy() {},
+  };
+  let feishuConfigured = false;
+  const context = vm.createContext({
+    h, document: d.document, URLSearchParams,
+    location: { origin: 'https://crm.example', href: 'https://crm.example/workspace#mail', assign: url => navigated.push(url) },
+    setInterval: () => 1, queueMicrotask,
+    fetch: async (url, options) => {
+      requests.push({ url, options });
+      if (url === '/api/mail/status') return Response.json({
+        provider: 'gmail', configured: false, canConnect: true, mailbox: null, counts: { total: 0, pending: 0 },
+        providers: {
+          gmail: { id: 'gmail', label: 'Gmail', configured: false, missing: ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET'], redirectUri: 'https://crm.example/api/mail/callback', mailbox: null },
+          feishu: { id: 'feishu', label: '飞书邮箱', configured: feishuConfigured, missing: feishuConfigured ? [] : ['FEISHU_APP_ID', 'FEISHU_APP_SECRET'], redirectUri: 'https://crm.example/api/mail/callback', mailbox: null },
+        },
+      });
+      if (url === '/api/mail/connect') return Response.json({ url: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=s1' });
+      return Response.json({ items: [], nextOffset: null });
+    },
+  });
+  vm.runInContext(mailSource + '\nglobalThis.ui = createMailUI(h);', context);
+  await context.ui.loadStatus();
+  const unconfiguredHtml = context.ui.render();
+  assert.match(unconfiguredHtml, /飞书邮箱/);
+  assert.match(unconfiguredHtml, /data-mail="setup" data-provider="feishu"/);
+  await d.click({ mail: 'setup', provider: 'feishu' });
+  assert.equal(modals.at(-1)[0], '飞书邮箱接入设置');
+  assert.match(modals.at(-1)[2], /FEISHU_APP_ID/);
+  assert.match(modals.at(-1)[2], /mail:user_mailbox\.message:readonly/);
+  assert.match(modals.at(-1)[2], /https:\/\/crm\.example\/api\/mail\/callback/);
+
+  feishuConfigured = true;
+  await context.ui.loadStatus();
+  const readyHtml = context.ui.render();
+  assert.match(readyHtml, /data-mail="connect" data-provider="feishu"/);
+  await d.click({ mail: 'connect', provider: 'feishu' });
+  const connectReq = requests.find(r => r.url === '/api/mail/connect');
+  assert.deepEqual(JSON.parse(connectReq.options.body), { provider: 'feishu', send: false });
+  assert.equal(navigated.at(-1), 'https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=s1');
 });

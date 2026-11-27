@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { CrmError } from '../lib/crm.mjs';
+import { logOperationalError } from '../lib/error-log.mjs';
 import { ScreeningError } from '../lib/screening/contracts.mjs';
 // Run the real handler, replacing only its host-specific imports.
 const source=stripTypeScriptTypes(readFileSync(new URL('../app/api/crm/route.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replaceAll('export const ','const ')+'\n globalThis.handle=handle;';
-function handler(operate,authenticate=async()=>({id:'actor'})){
- const context={env:{DB:{},YOUTUBE_API_KEY:'yt-secret',DEEPSEEK_API_KEY:'model-secret',DEEPSEEK_MODEL:'server-model'},getChatGPTUser:async()=>({userId:'authenticated'}),authenticate,operate,CrmError,ScreeningError,Response,URL,console:{error(){}},fetch:()=>{throw Error('network');}};
+function handler(operate,authenticate=async()=>({id:'actor'}),onError=()=>{}){
+ const context={env:{DB:{},YOUTUBE_API_KEY:'yt-secret',DEEPSEEK_API_KEY:'model-secret',DEEPSEEK_MODEL:'server-model'},getChatGPTUser:async()=>({userId:'authenticated'}),authenticate,operate,CrmError,ScreeningError,logOperationalError:(ctx,err)=>logOperationalError(ctx,err,onError),Response,URL,console:{error:onError},fetch:()=>{throw Error('network');}};
  vm.runInNewContext(source,context);return context.handle;
 }
 const post=(body,headers={})=>new Request('https://desk.example/api/crm',{method:'POST',headers:{origin:'https://desk.example','content-type':'application/json',...headers},body});
@@ -26,10 +27,17 @@ test('actual authenticated handler wires server runtime and removes GET action f
  assert.equal(res.headers.get('cache-control'),'no-store');
 });
 test('handler maps safe ScreeningError and hides generic provider details',async()=>{
+ const logged=[];
  const known=await handler(async()=>{throw new ScreeningError('CONFIG_REQUIRED','请配置服务。',503);})(post('{"action":"screening.create"}'));
  assert.equal(known.status,503);assert.deepEqual(await known.json(),{code:'CONFIG_REQUIRED',message:'请配置服务。'});
- const unknown=await handler(async()=>{throw Error('provider-secret raw conversation');})(post('{}'));
+ const unknown=await handler(async()=>{throw Error('provider-secret raw conversation');},undefined,(label,entry)=>logged.push({label,entry}))(post('{"action":"screening.create","input":{"request_id":"sk-test-secret-123"}}',{'cf-ray':'9a1b2c3d4e5f6a7b-SJC','x-request-id':'sk-client-header-999'}));
  assert.equal(unknown.status,500);assert.ok(!JSON.stringify(await unknown.json()).includes('secret'));
+ assert.equal(logged.length,1);
+ assert.deepEqual(logged[0].entry,{scope:'crm_http',action:'screening.create',requestId:'9a1b2c3d4e5f6a7b-SJC',status:500,errorName:'Error'});
+ assert.ok(!JSON.stringify(logged).includes('provider-secret'));
+ assert.ok(!JSON.stringify(logged).includes('raw conversation'));
+ assert.ok(!JSON.stringify(logged).includes('sk-test-secret-123'));
+ assert.ok(!JSON.stringify(logged).includes('sk-client-header-999'));
  const denied=await handler(async()=>assert.fail(),async()=>{throw new CrmError('请先登录。',401);})(post('{}'));assert.equal(denied.status,401);
 });
 

@@ -19,3 +19,59 @@ test('CSV supports quoted newlines and multilingual headers; exports neutralize 
 test('import skips duplicates and reports invalid rows without replacing existing data',async()=>{await create();const r=await operate(db,alice,'import',{rows:[{name:'Again',platform:'YouTube',handle:'alex'},{name:'New',platform:'TikTok',handle:'new'},{name:'No identity'}]});assert.deepEqual(r.items.map(x=>x.status),['duplicate','created','error']);assert.equal((await operate(db,admin,'state')).creators.length,2);});
 test('a concurrent update cannot clear followups or append a false audit entry on stale write',async()=>{const c=await create(),p=await operate(db,alice,'project.save',{name:'Project'});await operate(db,alice,'link.save',{creator_id:c.id,project_id:p.id,next_followup:'2026-12-01'});const realBatch=db.batch;let intercept=true;db.batch=async statements=>{if(intercept){intercept=false;sqlite.prepare('UPDATE crm_creators SET version=version+1 WHERE id=?').run(c.id);}return realBatch(statements);};await rejection(()=>operate(db,alice,'creator.block',{id:c.id,version:1,reason:'Stop'}),409);const state=await operate(db,alice,'state');assert.equal(state.links[0].next_followup,'2026-12-01');assert.equal(state.creators[0].do_not_contact,0);});
 test('a no-contact flag set between read and insert blocks outbound atomically',async()=>{const c=await create(),realBatch=db.batch;let intercept=true;db.batch=async statements=>{if(intercept){intercept=false;sqlite.prepare('UPDATE crm_creators SET do_not_contact=1,version=version+1 WHERE id=?').run(c.id);}return realBatch(statements);};await rejection(()=>operate(db,alice,'activity.create',{creator_id:c.id,kind:'outbound',body:'Attempted outbound',occurred_at:new Date().toISOString()}),409);assert.equal((await operate(db,alice,'activities',{creator_id:c.id})).items.length,0);});
+test('export.csv_audit requires admin, logs audit entry, and does not query workspace tables',async()=>{
+  await create();
+  await rejection(()=>operate(db,alice,'export.csv_audit'),403);
+  await rejection(()=>operate(db,bob,'export.csv_audit'),403);
+  const queries=[];
+  const realPrepare=db.prepare.bind(db);
+  const trackedDb={...db,prepare(sql){queries.push(sql);return realPrepare(sql);}};
+  const res=await operate(trackedDb,admin,'export.csv_audit');
+  assert.equal(res.audited,true);
+  assert.equal(typeof res.exportedAt,'string');
+  assert.equal(queries.length,1);
+  assert.match(queries[0],/^INSERT INTO crm_audit\b/);
+  assert.ok((await operate(db,admin,'audit')).items.some(x=>x.action==='export'&&x.entity_id==='csv'));
+});
+test('authenticate handles missing/changed INITIAL_ADMIN_EMAIL safely for empty and initialized databases',async()=>{
+  // Empty DB without INITIAL_ADMIN_EMAIL returns 503 initialization guidance.
+  const freshSqlite=new DatabaseSync(':memory:');
+  freshSqlite.exec('PRAGMA foreign_keys=ON');
+  for(const f of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort())freshSqlite.exec(readFileSync('drizzle/'+f,'utf8').replaceAll('--> statement-breakpoint',''));
+  const freshDb=adapter(freshSqlite);
+  await rejection(()=>authenticate(freshDb,{userId:'u1',email:'first@example.com'},''),503);
+  await rejection(()=>authenticate(freshDb,{userId:'u1',email:'first@example.com'},'not-an-email'),503);
+  // Setting INITIAL_ADMIN_EMAIL bootstraps the first admin.
+  const firstAdmin=await authenticate(freshDb,{userId:'u1',email:'first@example.com',displayName:'First Admin'},'FIRST@example.com');
+  assert.equal(firstAdmin.role,'admin');
+  // Once an active admin exists, missing or changed INITIAL_ADMIN_EMAIL keeps existing members working
+  // and rejects uninvited accounts with 403 rather than 503.
+  const again=await authenticate(freshDb,{userId:'u1',email:'first@example.com'},'');
+  assert.equal(again.id,firstAdmin.id);
+  await rejection(()=>authenticate(freshDb,{userId:'u2',email:'stranger@example.com'},''),403);
+  freshSqlite.close();
+});
+test('import handles in-batch duplicates and falls back safely on concurrent UNIQUE conflicts without losing valid rows',async()=>{
+  const realBatch=db.batch;let raced=false;
+  db.batch=async statements=>{
+    if(!raced&&statements.length>4){
+      raced=true;
+      // Simulate a colleague inserting row 2 concurrently right before the batch commits.
+      sqlite.prepare("INSERT INTO crm_creators (id,name,platform,handle,profile_url,email,owner_id,created_at,updated_at) VALUES ('race-c','Raced','TikTok','race_handle','','',?,?,?)").run(admin.id,new Date().toISOString(),new Date().toISOString());
+    }
+    return realBatch(statements);
+  };
+  const r=await operate(db,alice,'import',{rows:[
+    {name:'First',platform:'YouTube',handle:'first_one'},
+    {name:'Raced Row',platform:'TikTok',handle:'race_handle'},
+    {name:'In-Batch Dup',platform:'YouTube',handle:'first_one'},
+    {name:'Missing Identity'},
+    {name:'Last Valid',platform:'Instagram',handle:'last_valid'}
+  ]});
+  assert.equal(raced,true);
+  assert.deepEqual(r.items.map(x=>x.status),['created','duplicate','duplicate','error','created']);
+  assert.equal((await operate(db,admin,'state')).creators.length,3);
+  // Regression: in-batch duplicate after rollback must reference the real committed ID, not a rolled-back pre-allocated ID.
+  assert.equal(r.items[2].duplicates[0].id,r.items[0].id);
+  assert.ok(sqlite.prepare('SELECT id FROM crm_creators WHERE id=?').get(r.items[2].duplicates[0].id));
+});

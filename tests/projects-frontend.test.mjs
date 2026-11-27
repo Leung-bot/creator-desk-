@@ -33,17 +33,17 @@ function harness(fetchActivity=async pid=>({items:[{id:pid+'-event',creator_id:'
 test('default entry and browser navigation retain discovery source and every legacy workspace destination',async()=>{
  const h=harness();for(const c of h.data.creators)c.updated_at='2026-11-23T00:00:00Z';h.location.hash='';await h.api.start();assert.equal(h.api.get().view,'discovery');
  const nav=h.node('#nav').innerHTML;assert.ok(nav.indexOf('data-nav="discovery"')<nav.indexOf('data-nav="overview"'));for(const key of ['overview','creators','projects','mail','followups','settings'])assert.ok(nav.includes(`data-nav="${key}"`));
- for(const [hash,pid,source] of [['#discovery/pa?source=manual','pa','manual'],['#discovery/pb','pb','discover'],['#discovery/pa?source=manual','pa','manual']]){
+ for(const [hash,pid,source] of [['#discovery/pa?source=nox','pa','nox'],['#discovery/pb','pb','discover'],['#discovery/pa?source=nox','pa','nox']]){
   h.location.hash=hash;h.hashchange();assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,pid);assert.equal(h.screenCalls.at(-1)[0],pid);assert.equal(h.screenCalls.at(-1)[1].sourceType,source);assert.equal(h.screenCalls.at(-1)[1].embedded,true);
  }
- h.location.hash='#screening/pa';h.hashchange();assert.equal(h.api.get().view,'screening');assert.equal(h.screenCalls.at(-1)[1].sourceType,'manual');
+ h.location.hash='#screening/pa';h.hashchange();assert.equal(h.api.get().view,'screening');assert.equal(h.screenCalls.at(-1)[1].sourceType,'discover');
  h.location.hash='#overview';h.hashchange();assert.equal(h.api.get().view,'overview');
  const broken=harness();broken.location.hash='#screening/%XX';await broken.api.start();assert.equal(broken.api.get().view,'discovery');assert.doesNotMatch(broken.node('#app').innerHTML,/先登录/);
 });
 test('creating a project from discovery returns to the selected source without leaking navigation fields to API',async()=>{
- const h=harness();h.api.go('discovery','pa','manual');h.api.projectForm('','manual');assert.match(h.node('#modal').innerHTML,/data-return-discovery="manual"/);
+ const h=harness();h.api.go('discovery','pa','nox');h.api.projectForm('','nox');assert.match(h.node('#modal').innerHTML,/data-return-discovery="nox"/);
  const makeForm=extra=>({dataset:{action:'project.save',...extra},values:{name:'New synthetic project',owner_id:'me',brief:'New project brief'},querySelector:()=>({disabled:false,textContent:''})});
- await h.submit(makeForm({returnDiscovery:'manual'}));assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,'new-project-2');assert.equal(h.screenCalls.at(-1)[1].sourceType,'manual');
+ await h.submit(makeForm({returnDiscovery:'nox'}));assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,'new-project-2');assert.equal(h.screenCalls.at(-1)[1].sourceType,'nox');
  const payload=JSON.parse(h.requests.find(r=>r.options?.method==='POST').options.body);assert.equal(payload.input.returnDiscovery,undefined);assert.equal(payload.input.sourceType,undefined);
  await h.submit(makeForm({}));assert.equal(h.api.get().view,'project');assert.equal(h.api.get().selectedId,'new-project-3');
 });
@@ -115,4 +115,126 @@ test('project names, brief and cooperation notes render as text',async()=>{
   const h=harness();h.data.projects[0].brief='<img src=x onerror=alert(1)>';h.data.links[0].note='<script>bad()</script>';
   await h.click({openProject:'pa'});assert.ok(!h.node('#app').innerHTML.includes('<img'));assert.match(h.node('#app').innerHTML,/&lt;img/);
   await h.click({projectTab:'creators'});assert.ok(!h.node('#app').innerHTML.includes('<script>'));assert.match(h.node('#app').innerHTML,/&lt;script/);
+});
+test('project owners see link and follow-up controls consistently across overview, followups and detail',async()=>{
+  const h=harness();
+  // me is a non-admin member who owns project pa, but does NOT own creator c or link la.
+  h.data.me={id:'me',name:'Me',role:'member'};
+  h.data.members=[{id:'me',name:'Me',role:'member',active:1},{id:'other',name:'Other',role:'member',active:1}];
+  h.data.projects=[{id:'pa',name:'Campaign A',brief:'Brief A',owner_id:'me',status:'进行中'},{id:'pb',name:'Campaign B',brief:'Brief B',owner_id:'other',status:'进行中'}];
+  h.data.creators=[
+    {id:'c',name:'Shared creator',platform:'YouTube',handle:'shared',owner_id:'other',updated_at:'2026-11-23T00:00:00Z'},
+    {id:'mine',name:'My creator',platform:'YouTube',handle:'mine',owner_id:'me',updated_at:'2026-11-23T00:00:00Z'}
+  ];
+  h.data.links=[
+    {id:'la',creator_id:'c',project_id:'pa',owner_id:'other',status:'待联系',next_followup:'2026-01-01',version:1},
+    {id:'lb',creator_id:'c',project_id:'pb',owner_id:'other',status:'待联系',next_followup:'2026-01-01',version:1},
+    {id:'lc',creator_id:'mine',project_id:'pb',owner_id:'other',status:'待联系',next_followup:'2026-01-01',version:1}
+  ];
+  h.api.go('overview');
+  const overviewHtml=h.node('#app').innerHTML;
+  assert.match(overviewHtml,/data-record="c" data-project="pa"/);
+  assert.doesNotMatch(overviewHtml,/data-record="c" data-project="pb"/);
+  assert.match(overviewHtml,/data-record="mine" data-project="pb"/);
+
+  h.api.go('followups');
+  await h.click({taskFilter:'all'});
+  const followupsHtml=h.node('#app').innerHTML;
+  assert.match(followupsHtml,/data-edit-link="la"/);
+  assert.match(followupsHtml,/data-record="c" data-project="pa"/);
+  assert.doesNotMatch(followupsHtml,/data-edit-link="lb"/);
+  assert.doesNotMatch(followupsHtml,/data-edit-link="lc"/);
+  assert.match(followupsHtml,/data-record="mine" data-project="pb"/);
+
+  h.api.go('detail','c');
+  const detailHtml=h.node('#app').innerHTML;
+  assert.match(detailHtml,/data-record="c"/);
+  assert.match(detailHtml,/data-edit-link="la"/);
+  assert.doesNotMatch(detailHtml,/data-edit-link="lb"/);
+});
+test('search inputs defer updates during IME composition and update only the results container when present',async()=>{
+  const handlers=new Map(),windows=new Map(),requests=[];
+  const resultsNode={innerHTML:''},countNode={textContent:''},projectResultsNode={innerHTML:''};
+  const appNode={innerHTML:'',querySelector(sel){
+    if(sel==='[data-creator-results]')return resultsNode;
+    if(sel==='[data-creator-count]')return countNode;
+    if(sel==='[data-project-roster-results]')return projectResultsNode;
+    return null;
+  }};
+  const nodes=new Map([['#app',appNode]]);
+  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},addEventListener(){},showModal(){},close(){},querySelector(){return null;},focus(){},setSelectionRange(){}});return nodes.get(selector);};
+  const data=state();
+  data.creators.forEach(c=>{c.updated_at='2026-11-23T00:00:00Z';});
+  const context=vm.createContext({
+    document:{querySelector:node,addEventListener(type,fn){handlers.set(type,fn);},createElement(){return {click(){}}; }},
+    location:{hash:'#creators'},
+    window:{addEventListener:(n,fn)=>windows.set(n,fn),matchMedia:()=>({matches:false}),scrollTo(){}},
+    setTimeout:()=>1,clearTimeout(){},Date,Intl,URL,Response,Blob,
+    renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
+    createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
+    csvText:rows=>rows.map(r=>r.join(',')).join('\n'),csvHeaders:['达人名称'],
+    createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
+    createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
+    fetch:async(url,options)=>{requests.push({url,options});return Response.json(data);}
+  });
+  const source=readFileSync(new URL('../public/crm.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'').replace(/\nstart\(\);\s*$/,'');
+  vm.runInContext(source+`\n globalThis.frontend={go,render,setData:v=>{data=v;},get:()=>({query,projectQuery})};`,context);
+  context.frontend.setData(data);
+
+  // Global creators search: IME composition does not mutate results; compositionend updates only resultsNode.
+  context.frontend.go('creators');
+  const appBefore=appNode.innerHTML;
+  handlers.get('compositionstart')({target:{id:'search'}});
+  handlers.get('input')({target:{id:'search',value:'zh'},isComposing:true});
+  assert.equal(context.frontend.get().query,'');
+  assert.equal(resultsNode.innerHTML,'');
+  handlers.get('compositionend')({target:{id:'search',value:'Shared'}});
+  assert.equal(context.frontend.get().query,'Shared');
+  assert.equal(appNode.innerHTML,appBefore,'full #app DOM must stay intact during search input');
+  assert.match(resultsNode.innerHTML,/Shared creator/);
+  assert.doesNotMatch(resultsNode.innerHTML,/Do not contact/);
+  assert.equal(countNode.textContent,'1 位达人');
+
+  // Project roster search: IME composition protected + partial update only.
+  context.frontend.go('project','pa','creators');
+  const projectAppBefore=appNode.innerHTML;
+  handlers.get('compositionstart')({target:{id:'projectSearch'}});
+  handlers.get('input')({target:{id:'projectSearch',value:'do'},isComposing:true});
+  assert.equal(context.frontend.get().projectQuery,'');
+  assert.equal(projectResultsNode.innerHTML,'');
+  handlers.get('compositionend')({target:{id:'projectSearch',value:'A note'}});
+  assert.equal(context.frontend.get().projectQuery,'A note');
+  assert.equal(appNode.innerHTML,projectAppBefore,'full #app DOM must stay intact during project search');
+  assert.match(projectResultsNode.innerHTML,/Shared creator/);
+  assert.doesNotMatch(projectResultsNode.innerHTML,/Do not contact/);
+});
+test('exportCsv audits via lightweight export.csv_audit without calling full export',async()=>{
+  const h=harness();
+  const actions=[],downloads=[];
+  const origFetch=h.api;
+  assert.ok(origFetch);
+  // Build a focused harness with download + POST spy.
+  const handlers=new Map(),nodes=new Map();
+  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},addEventListener(){},showModal(){},close(){},querySelector(){return null;}});return nodes.get(selector);};
+  const data=state();
+  const context=vm.createContext({
+    document:{querySelector:node,addEventListener(type,fn){handlers.set(type,fn);},createElement(){return {click(){downloads.push(this.download);}}; }},
+    location:{hash:'#creators'},
+    window:{addEventListener(){},matchMedia:()=>({matches:false}),scrollTo(){}},
+    setTimeout:()=>1,clearTimeout(){},Date,Intl,Response,Blob,
+    URL:{createObjectURL:()=>'blob:csv',revokeObjectURL(){}},
+    renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
+    createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
+    csvText:rows=>rows.map(r=>r.join(',')).join('\n'),csvHeaders:['达人名称','平台','平台账号','主页链接','邮箱','国家或地区','内容领域','粉丝量','联系方式来源','备注'],
+    createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
+    createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
+    fetch:async(_url,options)=>{if(options?.method==='POST'){const body=JSON.parse(options.body);actions.push(body.action);return Response.json({audited:true});}return Response.json(data);}
+  });
+  const source=readFileSync(new URL('../public/crm.js',import.meta.url),'utf8').replace(/^import .*\n/gm,'').replace(/\nstart\(\);\s*$/,'');
+  vm.runInContext(source+`\n globalThis.frontend={setData:v=>{data=v;}};`,context);
+  context.frontend.setData(data);
+  await handlers.get('click')({target:{id:'exportCsv',dataset:{},closest(){return this;},hasAttribute(){return false;}}});
+  assert.deepEqual(actions,['export.csv_audit']);
+  assert.equal(downloads.length,1);
+  assert.match(downloads[0],/^达人名单-/);
 });

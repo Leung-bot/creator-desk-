@@ -198,3 +198,36 @@ test('finish reasons are persisted only from a small safe allowlist',()=>withScr
  const view=await readRun(db,r.id),events=view.events.filter(e=>e.kind==='model');
  assert.equal(events.length,2);assert.equal(events.filter(e=>e.summary.finishReason==='length').length,1);assert.equal(events.filter(e=>!Object.hasOwn(e.summary,'finishReason')).length,1);assert.ok(!JSON.stringify(view.events).includes('SECRET_FINISH_REASON'));
 }));
+test('readRun keeps recommendation counts, sortVersion and candidate list mutually consistent under concurrent updates',()=>withScreeningDb(async({db,sqlite,actor,project})=>{
+ const future=new Date(Date.now()+86400000).toISOString();
+ const r=await createRun(db,actor,{...input(project),input_text:'@one\n@two'});
+ const [c1,c2]=r.candidates;
+ sqlite.prepare("UPDATE screening_candidates SET stage='human',body_json=?,version=2 WHERE id=?").run(JSON.stringify({expiresAt:future,assessment:{verdict:'priority'},review:{action:'ready_for_human'}}),c1.id);
+ sqlite.prepare("UPDATE screening_candidates SET stage='human',body_json=?,version=2 WHERE id=?").run(JSON.stringify({expiresAt:future,assessment:{verdict:'not_fit'},review:{action:'ready_for_human'}}),c2.id);
+ // Mutate c1 from priority -> consider right after the initial run header read, before the recommendation query runs.
+ const origPrepare=db.prepare.bind(db);let mutated=false;
+ db.prepare=sql=>{
+  const st=origPrepare(sql);
+  if(!mutated&&sql.includes('SELECT * FROM screening_runs WHERE id=?')){
+   const origFirst=st.first.bind(st);
+   st.first=async()=>{
+    const row=await origFirst();
+    if(!mutated){
+     mutated=true;
+     sqlite.prepare("UPDATE screening_candidates SET body_json=?,version=version+1 WHERE id=?").run(JSON.stringify({expiresAt:future,assessment:{verdict:'consider'},review:{action:'ready_for_human'}}),c1.id);
+     sqlite.prepare("UPDATE screening_runs SET version=version+1 WHERE id=?").run(r.id);
+    }
+    return row;
+   };
+  }
+  return st;
+ };
+ const view=await readRun(db,r.id,{sort:'recommendation',offset:0,limit:50});
+ assert.equal(mutated,true);
+ // Both the returned candidates and resultCounts must reflect the exact same atomic snapshot (consider + not_fit, zero priority).
+ assert.deepEqual(view.candidates.map(c=>c.body.assessment.verdict),['consider','not_fit']);
+ assert.deepEqual(view.resultCounts,{consider:1,not_fit:1});
+ assert.equal(view.sortVersion,`${r.version+1}:2:5:0`);
+ assert.equal(Object.hasOwn(view.candidates[0],'_resultCountsJson'),false);
+ assert.equal(Object.hasOwn(view.candidates[0],'_sortVersion'),false);
+}));

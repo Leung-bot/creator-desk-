@@ -70,7 +70,7 @@ test('confirmation form preserves zero, explicit country semantics and filtering
   assert.deepEqual(readHardFilters(name=>fields[name]),{hard_filters:{min_subscribers:0,max_subscribers:500000,min_average_views:10000,declared_countries:['US']}});
   assert.deepEqual(readHardFilters(()=>''),{});
   assert.match(hardFilterFields(filters),/name="hard_filter_min_average_views"/);
-  assert.match(hardFilterFields(filters),/不足 10/);
+  assert.match(hardFilterFields(filters),/最近 10 条公开上传/);
   assert.ok(hardFiltersError({min_subscribers:500,max_subscribers:100}));
   assert.match(discoveryMetrics({filtering:{rules:filters,passed:2,failed:3,unknown:0,pending:0}}),/<dt>不达标排除<\/dt><dd>3<\/dd>/);
   assert.doesNotMatch(hardFilterFields({declared_countries:['<script>']}),/<script>/);

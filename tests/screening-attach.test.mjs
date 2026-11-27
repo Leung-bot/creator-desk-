@@ -45,7 +45,7 @@ test('discover rechecks all matches before adopting the snapshot after its own c
  const ready=await discoverReady(ctx),batch=ctx.db.batch;let once=true;
  ctx.db.batch=async statements=>{
   const result=await batch(statements);
-  if(once&&statements.length===4){
+  if(once&&count(ctx,'crm_creators')===1){
    once=false;const duplicate=await creator(ctx,{handle:'alias-after-insert',profile_url:'https://youtube.com/channel/'+ready.candidate.body.channel.id+'/videos'});
    await operate(ctx.db,ctx.admin,'creator.block',{id:duplicate.id,version:1,reason:'Do not contact'});
   }
@@ -133,9 +133,9 @@ for(const change of ['project_transfer','deactivation'])test(`fresh ${change} in
  await assert.rejects(attach(ctx,input(ready)));assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'crm_links'),0);assert.equal(count(ctx,'screening_events'),0);
 }));
 test('candidate edit after initial read but before claim rejects stale approval',()=>withScreeningDb(async ctx=>{
- const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);const original=ctx.db.prepare;
- ctx.db.prepare=sql=>{if(sql==='SELECT id,name,owner_id,platform,handle,profile_url,do_not_contact,version FROM crm_creators')ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);return original(sql);};
- await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'screening_events'),0);
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);const original=ctx.db.prepare;let fired=false;
+ ctx.db.prepare=sql=>{if(!fired&&sql.includes('FROM crm_creator_identities i')){fired=true;ctx.sqlite.prepare('UPDATE screening_candidates SET version=version+1 WHERE id=?').run(ready.candidate.id);}return original(sql);};
+ await assert.rejects(attach(ctx,input(ready)),e=>e.code==='CONFLICT');assert.equal(fired,true);assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'screening_events'),0);
 }));
 test('candidate CAS at final checkpoint rolls back approval and false attached event',()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);const original=ctx.db.batch;let batches=0;

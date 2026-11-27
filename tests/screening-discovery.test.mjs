@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { operate, CrmError } from '../lib/crm.mjs';
+import { logOperationalError } from '../lib/error-log.mjs';
 import { ScreeningError, POLICY } from '../lib/screening/contracts.mjs';
 import { DISCOVERY_PLANNER_PROMPT, DISCOVERY_PROMPT_VERSION, PROMPT_VERSION, ROLE_PROMPTS } from '../lib/screening/prompts.mjs';
 import { withScreeningDb } from './helpers/d1.mjs';
@@ -16,7 +17,7 @@ const channel=n=>'UC'+String(n).padStart(22,'0');
 const video=n=>String(n).padStart(11,'0');
 const gate=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};};
 function provider(options={}){
- const queries=options.searches??[[1,2],[1,3]],models=[...(options.models??[])],summaries=[...(options.summaries??[])],fullReads=[...(options.fullReads??[])],uploads=new Map(),calls=[];
+ const queries=options.searches??[[1,2],[1,3]],models=[...(options.models??[])],summaries=[...(options.summaries??[])],fullReads=[...(options.fullReads??[])],uploads=new Map(),seenSummaryIds=new Set(),calls=[];
  let searchIndex=0,summaryIndex=0,modelIndex=0;
  const fetcher=async(raw,init)=>{
   const url=new URL(raw),endpoint=url.pathname.split('/').at(-1);calls.push({endpoint,q:url.searchParams.get('q')});
@@ -38,10 +39,11 @@ function provider(options={}){
    return Response.json({nextPageToken:'NEVER_FOLLOW',items:value.map((n,i)=>({id:{kind:'youtube#video',videoId:video(n*100+i)},snippet:{channelId:channel(n),title:'PRIVATE_RAW_SEARCH_TITLE',publishedAt:'2026-11-01T00:00:00Z'}}))});
   }
   if(endpoint==='channels'){
-   const full=url.searchParams.get('part').includes('contentDetails');
+   const reqIds=url.searchParams.get('id').split(',');
+   const full=reqIds.length===1&&seenSummaryIds.has(reqIds[0]);
    if(full){const state=fullReads.shift();if(state==='quota')return Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403});if(state==='missing')return Response.json({items:[]});}
-   if(!full){const status=summaries[summaryIndex++];if(status==='quota')return Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403});}
-   return Response.json({items:url.searchParams.get('id').split(',').map(id=>{const data=options.channel?.(Number(id.slice(2))) || {};return {id,snippet:{title:'Synthetic outdoor review channel',description:'Outdoor speaker reviews with battery and sound tests.',customUrl:'@creator-'+Number(id.slice(2)),country:data.country===undefined?'US':data.country},statistics:{subscriberCount:String(data.subscribers??120000),hiddenSubscriberCount:data.hidden===true},...(full?{contentDetails:{relatedPlaylists:{uploads:'UU'+id.slice(2)}}}:{})};})});
+   if(!full){const status=summaries[summaryIndex++];if(status==='quota')return Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403});for(const id of reqIds)seenSummaryIds.add(id);}
+   return Response.json({items:reqIds.map(id=>{const data=options.channel?.(Number(id.slice(2))) || {};return {id,snippet:{title:'Synthetic outdoor review channel',description:'Outdoor speaker reviews with battery and sound tests.',customUrl:'@creator-'+Number(id.slice(2)),country:data.country===undefined?'US':data.country},statistics:{subscriberCount:String(data.subscribers??120000),hiddenSubscriberCount:data.hidden===true},contentDetails:{relatedPlaylists:{uploads:'UU'+id.slice(2)}}};})});
   }
   if(endpoint==='playlistItems'){
    const id='UC'+url.searchParams.get('playlistId').slice(2),n=Number(id.slice(2));
@@ -53,7 +55,7 @@ function provider(options={}){
  return {runtime:{youtubeKey:'TEST_YT_SECRET',modelKey:'TEST_MODEL_SECRET',modelName:'synthetic-model',fetcher},calls,get searchCalls(){return searchIndex;},get summaryCalls(){return summaryIndex;},get modelCalls(){return modelIndex;}};
 }
 async function request(ctx,p,action,input={},actor=ctx.actor){
- const scope={env:{DB:ctx.db,YOUTUBE_API_KEY:p.runtime.youtubeKey,DEEPSEEK_API_KEY:p.runtime.modelKey,DEEPSEEK_MODEL:p.runtime.modelName},getChatGPTUser:async()=>({userId:actor.id}),authenticate:async()=>actor,operate,CrmError,ScreeningError,Response,URL,fetch:p.runtime.fetcher,console:{error(){}}};
+ const scope={env:{DB:ctx.db,YOUTUBE_API_KEY:p.runtime.youtubeKey,DEEPSEEK_API_KEY:p.runtime.modelKey,DEEPSEEK_MODEL:p.runtime.modelName},getChatGPTUser:async()=>({userId:actor.id}),authenticate:async()=>actor,operate,CrmError,ScreeningError,logOperationalError:()=>{},Response,URL,fetch:p.runtime.fetcher,console:{error(){}}};
  vm.runInNewContext(handlerSource,scope);
  const read=['get','status','list'].includes(action),url=new URL('https://desk.example/api/crm');let req;
  if(read){url.searchParams.set('action','screening.'+action);for(const [key,value] of Object.entries(input))url.searchParams.set(key,String(value));req=new Request(url);}
@@ -181,6 +183,15 @@ test('removed channels and existing do-not-contact matches cannot block or enter
  assert.equal(r.status,'needs_confirmation');assert.equal(r.total,0);assert.equal(p.modelCalls,0);
  assert.equal(r.discovery.filtering.checkedViews,1);assert.equal(r.discovery.statistics.skippedDoNotContact,1);
  assert.equal(p.calls.filter(call=>call.endpoint==='channels').length,2,'Only the summary batch and the unblocked removed channel are read');
+}));
+test('precheck reuses summary uploadsId and skips redundant channels.list for channels failing min_average_views',()=>withScreeningDb(async ctx=>{
+ const p=provider({searches:[[1,2,3]],views:n=>n===2?'20000':'500'});
+ let r=await confirm(ctx,p,await create(ctx,p,{targetCount:1}),plan(1),{...rubric,hard_filters:{min_average_views:10000}});
+ for(let i=0;i<8&&r.status==='discovering';i++)r=await advance(ctx,p,r);
+ assert.equal(r.total,1);
+ assert.equal(r.candidates[0].channel_id,channel(2));
+ // 1 batch summary call + 1 full channel read for channel(2) only; channel(1) failed views without a second channels.list call.
+ assert.equal(p.calls.filter(call=>call.endpoint==='channels').length,2);
 }));
 
 test('quota retries require explicit remaining-query selection and share the five-search lifetime budget',()=>withScreeningDb(async ctx=>{
