@@ -1,6 +1,6 @@
 import {parseCSV,csvText,headers as csvHeaders} from './crm-csv.mjs';
 import {createMailUI} from './crm-mail.mjs?v=fixes2-5-20261126';
-import {createScreeningUI} from './crm-screening.mjs?v=fixes2-5-20261126';
+import {createScreeningUI} from './crm-screening.mjs?v=six-fixes-20261127';
 import {createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash} from './discovery-workspace.mjs?v=ui5';
 import {renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs} from './crm-projects.mjs?v=ui3';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

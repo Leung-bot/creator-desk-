@@ -5,7 +5,7 @@ import { parseYouTubeList, parseYouTubeInput } from './screening-input.mjs';
 import { renderScreeningResults, candidateFreshness, needsGapAcknowledgement } from './screening-results.mjs?v=ui3';
 import { hardFilterFields, readHardFilters, hardFiltersError, hardFilterSummary, filterProgress, discoveryMetrics, handleFilterClick, handleFilterKeydown, captureFilterViews, restoreFilterViews } from './screening-criteria.mjs?v=ui3';
 import { formatTaskTime, connectionPresentation } from './screening-presentation.mjs?v=feishu1';
-import { createNoxSearchUI } from './nox-search.mjs?v=fixes2-5-20261126';
+import { createNoxSearchUI } from './nox-search.mjs?v=six-fixes-20261127';
 const text = value => value == null ? '未知' : esc(value);
 const stages = {
   collect: '未处理',

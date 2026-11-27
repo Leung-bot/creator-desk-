@@ -139,6 +139,10 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
   let searchError = '';
   let generation = 0;
   let statusGeneration = 0;
+  let paidSequence = 0;
+  let unlockOperation = null;
+  let audienceOperation = null;
+  let bulkOperation = null;
 
   const projectModes = new Map();
   const projectBriefs = new Map();
@@ -155,6 +159,8 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
   const projectTierFilters = new Map();
   const selectedIds = new Map();
   const rejectedMaps = new Map();
+  // Paid public details live only in this page session; CRM permissions are never cached here.
+  const paidDetails = new Map();
 
   const getMode = projectId => projectModes.get(projectId) || 'search';
   const getBrief = project => {
@@ -218,18 +224,73 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     }
   }
 
+  function paidKey(projectId, item) {
+    return JSON.stringify([projectId, item.platform, item.noxId]);
+  }
+
+  function mergePaidProfile(item, profile, preserveMetrics = false) {
+    for (const field of ['name', 'handle', 'profileUrl', 'bio']) {
+      if (typeof profile[field] === 'string' && profile[field].trim()) item[field] = profile[field];
+    }
+    for (const field of ['followers', 'avgViews', 'engagementRate']) {
+      if (Number.isFinite(profile[field]) && (!preserveMetrics || !Number.isFinite(item[field]))) item[field] = profile[field];
+    }
+    for (const field of ['country', 'countryCode']) {
+      if (profile[field] && (!preserveMetrics || !item[field] || ['未知地区', 'OTHERS'].includes(item[field]))) item[field] = profile[field];
+    }
+  }
+
+  function restorePaidDetails(projectId, items = []) {
+    for (const item of items) {
+      const saved = paidDetails.get(paidKey(projectId, item));
+      if (!saved) continue;
+      mergePaidProfile(item, saved.profile, true);
+      item.profileLoaded = true;
+      if (saved.audienceSequence) item.audience = saved.audience;
+    }
+    return items;
+  }
+
+  function settlePaidResult(projectId, item, result, sequence, requestGeneration) {
+    const key = paidKey(projectId, item);
+    const saved = paidDetails.get(key) || { profile: {}, profileSequence: 0, audienceSequence: 0 };
+    if (sequence > saved.profileSequence) {
+      mergePaidProfile(saved.profile, result.profile || {});
+      saved.profileSequence = sequence;
+    }
+    if (Object.hasOwn(result, 'audience') && sequence > saved.audienceSequence) {
+      saved.audience = result.audience || null;
+      saved.audienceSequence = sequence;
+    }
+    paidDetails.set(key, saved);
+    recordCredits(projectId, result.credits);
+    const current = projectResults.get(projectId);
+    for (const target of current?.items || []) {
+      if (paidKey(projectId, target) !== key) continue;
+      mergePaidProfile(target, saved.profile, requestGeneration !== generation);
+      target.profileLoaded = true;
+      if (saved.audienceSequence) target.audience = saved.audience;
+      // A receipt for an old result must not replace a newer search's DNC/ownership checks.
+      if (requestGeneration === generation && sequence === saved.profileSequence && result.profile?.crmMatch !== undefined) target.crmMatch = result.profile.crmMatch;
+      if (youtubeInputFor(target) && !target.crmMatch?.doNotContact) getSelection(projectId).add(target.noxId);
+    }
+    if (current && requestGeneration === generation) current.credits = result.credits;
+  }
+
   function computeTierContext(projectId, items, total) {
-    const baseline = getBaselineForm(projectId);
-    const current = getForm(projectId);
-    const plan = projectPlans.get(projectId)?.plan || null;
+    const result = projectResults.get(projectId);
+    const isLookalike = result?.mode === 'lookalikes';
+    const baseline = result?.baseline || getBaselineForm(projectId);
+    const current = isLookalike ? baseline : getForm(projectId);
+    const plan = isLookalike ? null : projectPlans.get(projectId)?.plan || null;
     const budget = getBudget(projectId);
     const tieredMap = new Map();
     for (const item of items || []) {
       tieredMap.set(item.noxId, evaluateCreatorTier(item, baseline));
     }
     const sortedItems = sortTieredItems(items || [], tieredMap);
-    const activeFallback = projectActiveFallbacks.get(projectId) || null;
-    const fallbackSteps = buildFallbackSteps(baseline, current, plan);
+    const activeFallback = isLookalike ? null : projectActiveFallbacks.get(projectId) || null;
+    const fallbackSteps = isLookalike ? [] : buildFallbackSteps(baseline, current, plan);
     const health = diagnosePoolHealth({
       items: sortedItems,
       total,
@@ -301,6 +362,9 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     unlockingId = '';
     verifyingAudienceId = '';
     bulkUnlocking = false;
+    unlockOperation = null;
+    audienceOperation = null;
+    bulkOperation = null;
     joiningId = '';
     searchError = '';
   }
@@ -1141,10 +1205,13 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     try {
       const payload = buildSearchPayload(f, project.id, { pageNum: 1 });
       const result = await request('search', payload);
+      recordCredits(project.id, result.credits);
       if (g !== generation) return;
+      result.items = restorePaidDetails(project.id, result.items);
       projectResults.set(project.id, {
         ...result,
         mode: 'search',
+        baseline: Object.freeze({ ...getBaselineForm(project.id) }),
         pageNum: result.pageNum || 1,
         lastPayload: payload,
       });
@@ -1154,7 +1221,6 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
       projectMoreOpen.set(project.id, false);
       getRejected(project.id).clear();
       syncSelection(project.id, result.items, false);
-      recordCredits(project.id, result.credits);
     } catch (e) {
       if (g !== generation) return;
       searchError = e.message || '聚星搜索未完成。';
@@ -1201,9 +1267,10 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
       const nextPageNum = (res.pageNum || 1) + 1;
       const payload = { ...res.lastPayload, pageNum: nextPageNum, searchAfter: res.searchAfter };
       const next = await request('search', payload);
+      recordCredits(project.id, next.credits);
       if (g !== generation) return;
       const existingIds = new Set((res.items || []).map(x => x.noxId));
-      const fresh = (next.items || []).filter(x => !existingIds.has(x.noxId));
+      const fresh = restorePaidDetails(project.id, next.items).filter(x => !existingIds.has(x.noxId));
       const merged = [...(res.items || []), ...fresh];
       projectResults.set(project.id, {
         ...res,
@@ -1214,7 +1281,6 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
         total: next.total ?? res.total,
       });
       syncSelection(project.id, fresh, true);
-      recordCredits(project.id, next.credits);
       toast(fresh.length ? `已追加第 ${nextPageNum} 页，新增 ${fresh.length} 位达人` : '当前条件已无更多达人');
     } catch (e) {
       if (g !== generation) return;
@@ -1256,17 +1322,19 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
         avgViewMin: lf.avgViewMin,
       };
       const result = await request('lookalikes', payload);
+      recordCredits(project.id, result.credits);
       if (g !== generation) return;
+      result.items = restorePaidDetails(project.id, result.items);
       projectResults.set(project.id, {
         ...result,
         mode: 'lookalikes',
+        baseline: Object.freeze({ platform: lf.targetPlatform, country: lf.country, followerMin: lf.followerMin, followerMax: lf.followerMax, avgViewMin: lf.avgViewMin }),
         sourceLabel: lf.sourceLabel || lf.sourceUrl.trim(),
       });
       projectTierFilters.set(project.id, 'all');
       projectDrawerId.delete(project.id);
       getRejected(project.id).clear();
       syncSelection(project.id, result.items, false);
-      recordCredits(project.id, result.credits);
     } catch (e) {
       if (g !== generation) return;
       searchError = e.message || '标杆相似查找未完成。';
@@ -1282,11 +1350,14 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     const res = projectResults.get(project.id);
     const item = res?.items?.find(x => x.noxId === noxId);
     if (!item || unlockingId || verifyingAudienceId || searching) return false;
+    if (item.profileLoaded) return true;
     if (!skipBudgetCheck) {
       const estCost = estimateActionCredits('profile', { status });
       if (!checkBudget(project.id, estCost, `解锁 ${item.name} 主页`)) return false;
     }
     const g = generation;
+    const operation = ++paidSequence;
+    unlockOperation = operation;
     unlockingId = noxId;
     searchError = '';
     onRepaint();
@@ -1296,34 +1367,18 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
         id: item.noxId,
         platform: item.platform,
       });
-      if (g !== generation) return false;
-      const p = result.profile || {};
-      if (p.name) item.name = p.name;
-      if (p.handle) item.handle = p.handle;
-      if (p.profileUrl) item.profileUrl = p.profileUrl;
-      if (p.bio) item.bio = p.bio;
-      if (typeof p.followers === 'number') item.followers = p.followers;
-      if (typeof p.avgViews === 'number') item.avgViews = p.avgViews;
-      if (typeof p.engagementRate === 'number') item.engagementRate = p.engagementRate;
-      if (p.country) item.country = p.country;
-      if (p.countryCode) item.countryCode = p.countryCode;
-      if (p.crmMatch !== undefined) item.crmMatch = p.crmMatch;
-      item.profileLoaded = true;
-      if (youtubeInputFor(item) && !item.crmMatch?.doNotContact) {
-        getSelection(project.id).add(item.noxId);
-      }
-      recordCredits(project.id, result.credits);
-      if (res) res.credits = result.credits;
-      if (!silent) toast(`已解锁 ${item.name} 的真名与主页`);
+      settlePaidResult(project.id, item, result, operation, g);
+      if (!silent && g === generation) toast(`已解锁 ${result.profile?.name || item.name} 的真名与主页`);
       return true;
     } catch (e) {
       if (g === generation) searchError = e.message || '解锁达人主页失败，请重试。';
       return false;
     } finally {
-      if (g === generation) {
+      if (unlockOperation === operation) {
+        unlockOperation = null;
         unlockingId = '';
-        onRepaint();
       }
+      onRepaint();
     }
   }
 
@@ -1335,6 +1390,8 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     if (!checkBudget(project.id, estCost, `核验 ${item.name} 真实受众`)) return false;
 
     const g = generation;
+    const operation = ++paidSequence;
+    audienceOperation = operation;
     verifyingAudienceId = noxId;
     searchError = '';
     onRepaint();
@@ -1344,34 +1401,21 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
         id: item.noxId,
         platform: item.platform,
       });
-      if (g !== generation) return false;
-      const p = result.profile || {};
-      if (p.name) item.name = p.name;
-      if (p.handle) item.handle = p.handle;
-      if (p.profileUrl) item.profileUrl = p.profileUrl;
-      if (typeof p.followers === 'number') item.followers = p.followers;
-      if (typeof p.avgViews === 'number') item.avgViews = p.avgViews;
-      if (typeof p.engagementRate === 'number') item.engagementRate = p.engagementRate;
-      if (p.country) item.country = p.country;
-      if (p.countryCode) item.countryCode = p.countryCode;
-      if (p.crmMatch !== undefined) item.crmMatch = p.crmMatch;
-      item.profileLoaded = true;
-      item.audience = result.audience || null;
-      recordCredits(project.id, result.credits);
-      if (res) res.credits = result.credits;
-      const topLabel = item.audience?.topCountryCode
-        ? `Top1 ${item.audience.topCountryLabel || item.audience.topCountryCode} ${item.audience.topPct}%`
+      settlePaidResult(project.id, item, result, operation, g);
+      const topLabel = result.audience?.topCountryCode
+        ? `Top1 ${result.audience.topCountryLabel || result.audience.topCountryCode} ${result.audience.topPct}%`
         : '受众分布已更新';
-      toast(`已核验 ${item.name} 受众（${topLabel}）`);
+      if (g === generation) toast(`已核验 ${result.profile?.name || item.name} 受众（${topLabel}）`);
       return true;
     } catch (e) {
       if (g === generation) searchError = e.message || '受众核验失败，请稍后重试。';
       return false;
     } finally {
-      if (g === generation) {
+      if (audienceOperation === operation) {
+        audienceOperation = null;
         verifyingAudienceId = '';
-        onRepaint();
       }
+      onRepaint();
     }
   }
 
@@ -1388,6 +1432,8 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     if (!checkBudget(project.id, unitCost * items.length, `批量解锁 ${items.length} 位主页`)) return;
 
     const g = generation;
+    const operation = Symbol('bulk-unlock');
+    bulkOperation = operation;
     bulkUnlocking = true;
     searchError = '';
     onRepaint();
@@ -1403,7 +1449,8 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
         toast(`已解锁 ${unlocked} 位高潜达人的真名与主页`);
       }
     } finally {
-      if (g === generation) {
+      if (bulkOperation === operation) {
+        bulkOperation = null;
         bulkUnlocking = false;
         onRepaint();
       }

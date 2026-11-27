@@ -5,7 +5,8 @@ import { operateScreening } from '../lib/screening/service.mjs';
 import { readRun } from '../lib/screening/store.mjs';
 import { withScreeningDb } from './helpers/d1.mjs';
 import { seedReadyCandidate } from './helpers/screening-ready.mjs';
-const input=({run,candidate},extra={})=>({run_id:run.id,version:run.version,candidate_id:candidate.id,candidate_version:candidate.version,note:'Human approved saved evidence.',...extra});
+// The shared ready fixture includes an audience-geography gap; successful attachments acknowledge it.
+const input=({run,candidate},extra={})=>({run_id:run.id,version:run.version,candidate_id:candidate.id,candidate_version:candidate.version,note:'Human approved saved evidence.',acknowledge_gaps:true,...extra});
 const attach=(ctx,v,a=ctx.actor)=>operate(ctx.db,a,'screening.attach',v,{fetcher(){throw Error('No network');}});
 const creator=(ctx,extra={},a=ctx.admin)=>operate(ctx.db,a,'creator.save',{name:'Existing',platform:'YouTube',handle:'demo',note:'Keep existing note',...extra});
 const count=(ctx,table)=>ctx.sqlite.prepare(`SELECT count(*) n FROM ${table}`).get().n;
@@ -105,6 +106,7 @@ for(const scenario of ['viewer','demo','expired','stale_run','stale_candidate','
  if(scenario==='rubric_version')b.rubricVersion=0;
  if(['insufficient','not_fit'].includes(scenario))b.assessment.verdict=scenario;
  if(scenario==='unfinished')b.review.action='request_evidence';
+ if(['insufficient','not_fit','unfinished'].includes(scenario))v.acknowledge_gaps=false;
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(b),ready.candidate.id);
  await assert.rejects(attach(ctx,v,a));assert.equal(count(ctx,'crm_creators'),0);assert.equal(count(ctx,'crm_links'),0);
 }));
@@ -174,10 +176,11 @@ test('missing checkpointed creator requests manual resolution without new writes
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(ready.candidate.body),ready.candidate.id);
  await assert.rejects(attach(ctx,input(ready)),e=>e.code==='ATTACH_RECORD_MISSING');assert.equal(count(ctx,'crm_creators'),0);
 }));
-test('ready priority verdict attaches with ordinary human note and no gap acknowledgement',()=>withScreeningDb(async ctx=>{
- const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);ready.candidate.body.assessment.verdict='priority';
+test('ready priority verdict without gaps attaches with ordinary human note and no gap acknowledgement',()=>withScreeningDb(async ctx=>{
+ const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);ready.candidate.body.assessment.verdict='priority';ready.candidate.body.assessment.missing=[];
  ctx.sqlite.prepare('UPDATE screening_candidates SET body_json=? WHERE id=?').run(JSON.stringify(ready.candidate.body),ready.candidate.id);
- const result=await attach(ctx,input(ready));assert.ok(result.link_id);
+ const result=await attach(ctx,input(ready,{acknowledge_gaps:false}));assert.ok(result.link_id);
+ assert.equal((await readRun(ctx.db,ready.run.id)).candidates[0].body.humanDecision.acknowledge_gaps,false);
 }));
 for(const selectConflict of [false,true])test(`contradictory canonical ID blocks shared-handle reuse${selectConflict?' even with explicit selection':''}`,()=>withScreeningDb(async ctx=>{
  const ready=await seedReadyCandidate(ctx.db,ctx.actor,ctx.project);
