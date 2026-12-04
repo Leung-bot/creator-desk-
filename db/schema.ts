@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { foreignKey, integer, primaryKey, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 export const members = sqliteTable('crm_members', {
   id: text('id').primaryKey(), email: text('email').notNull(), userId: text('user_id'), name: text('name').notNull(),
   role: text('role').notNull().default('member'), active: integer('active').notNull().default(1), createdAt: text('created_at').notNull()
@@ -76,3 +76,24 @@ export const screeningCandidates = sqliteTable('screening_candidates', {
 export const screeningEvents = sqliteTable('screening_events', {
   id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>screeningRuns.id),candidateId:text('candidate_id'),actorId:text('actor_id').notNull(),kind:text('kind').notNull(),role:text('role'),summaryJson:text('summary_json').notNull(),createdAt:text('created_at').notNull()
 },t=>[index('screening_event_time').on(t.runId,t.createdAt),index('screening_event_candidate').on(t.runId,t.candidateId,t.createdAt),index('screening_event_kind').on(t.runId,t.kind)]);
+
+export const evaluatorCache = sqliteTable('evaluator_cache', {
+  source: text('source').notNull(),
+  channelId: text('channel_id').notNull(),
+  snapshotJson: text('snapshot_json').notNull(),
+  fetchedAt: integer('fetched_at').notNull(),
+}, t => [primaryKey({ columns: [t.source, t.channelId] }), index('evaluator_cache_time').on(t.fetchedAt)]);
+
+export const evaluatorAliases = sqliteTable('evaluator_aliases', {
+  source: text('source').notNull(),
+  aliasKey: text('alias_key').notNull(),
+  channelId: text('channel_id').notNull(),
+  verifiedAt: integer('verified_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.source, t.aliasKey] }),
+  foreignKey({
+    columns: [t.source, t.channelId],
+    foreignColumns: [evaluatorCache.source, evaluatorCache.channelId],
+  }).onDelete('cascade'),
+  index('evaluator_alias_channel').on(t.source, t.channelId),
+]);

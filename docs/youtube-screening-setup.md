@@ -23,6 +23,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_youtube_screening.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_colorful_pixie.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_identity_and_indexes.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_evaluator_cache.sql
 ```
 
 迁移 `0004_identity_and_indexes.sql` 创建达人身份索引，当前源码的档案写入和筛选核对依赖这张表。已有本地库也需确认已应用 `0004`；不要重新执行 `0000`–`0003`，也不要删除现有数据库。
@@ -44,6 +45,10 @@ npm run dev -- --hostname 127.0.0.1 --port 5173
 打开 [本地登录与发现入口](http://127.0.0.1:5173/signin-with-chatgpt?return_to=%2Fworkspace.html%23discovery%2Flocal-screening-preview)。portable 开发配置仅对 loopback 请求提供模拟身份 `local_seedy`（`seedy@sites.test`）；模拟登录不包含在生产构建中。托管环境继续使用原有 ChatGPT 登录与成员权限。旧 `#screening/<projectId>` 仍进入手动导入模式。
 
 在发现入口选择种子项目“YouTube 初筛 · 本地验收”，展开“连接状态与处理范围”，点击 **“查看合成流程样例”**。确认标准后逐步查看三个固定合成频道。任务的“查看协作记录”和达人卡片的“查看角色交接”会打开抽屉，显示保存的脚本结果与事件。样例不发 YouTube/模型请求，不能入库；它展示手动导入后的固定角色流程，不模拟实际主动召回。
+
+已经应用 `0004` 的本地库只需追加 `0005_evaluator_cache.sql` 即可打开 **合作测算**。从工作台导航选择该页，再点 **加载模拟样本**。重复加载同一模拟账号会命中 D1 缓存。可以改报价、目标 CPM 或勾选视频检查即时测算。模拟样本只用于预览；真实样本与它使用独立的缓存键。
+
+真实测算须在该 YouTube API 项目的衍生分析用例获准后，由管理员在服务端设置 `YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=true` 并提供现有 `YOUTUBE_API_KEY`。上线配置需安排过期公开数据的清理，缓存 24 小时后应刷新，30 天到期记录不再读取且在取样时清理。`/api/evaluator` 沿用工作台登录、成员权限和同源校验。测算结果由 `/api/crm` 的现有保存操作写入，关联时强制核对“不再联系”状态。
 
 后续启动只需 dev 和登录；数据库状态会保留。停止后重新打开任务需手动继续，页面不在时不会持续启动新工作。避免同时启动多个开发服务；端口占用时先检查已有进程。
 

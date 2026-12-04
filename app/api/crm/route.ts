@@ -11,8 +11,8 @@ async function handle(request:Request){
   try{
     const db=(env as unknown as {DB:D1Database}).DB;
     if(!db)return json({message:'团队数据库尚未就绪，请稍后刷新。'},503);
-    const serverEnv=env as unknown as {INITIAL_ADMIN_EMAIL?:string,YOUTUBE_API_KEY?:string,DEEPSEEK_API_KEY?:string,DEEPSEEK_MODEL?:string};
-    const runtime={youtubeKey:serverEnv.YOUTUBE_API_KEY||'',modelKey:serverEnv.DEEPSEEK_API_KEY||'',modelName:serverEnv.DEEPSEEK_MODEL||'',fetcher:fetch};
+    const serverEnv=env as unknown as {INITIAL_ADMIN_EMAIL?:string,YOUTUBE_API_KEY?:string,YOUTUBE_EVALUATOR_ANALYTICS_APPROVED?:string,DEEPSEEK_API_KEY?:string,DEEPSEEK_MODEL?:string};
+    const runtime={youtubeKey:serverEnv.YOUTUBE_API_KEY||'',evaluatorApproved:serverEnv.YOUTUBE_EVALUATOR_ANALYTICS_APPROVED==='true',modelKey:serverEnv.DEEPSEEK_API_KEY||'',modelName:serverEnv.DEEPSEEK_MODEL||'',fetcher:fetch};
     const actor=await authenticate(db,await getChatGPTUser(),serverEnv.INITIAL_ADMIN_EMAIL||'');
     if(request.method==='GET'){
       const url=new URL(request.url),queryAction=url.searchParams.get('action')||'state';

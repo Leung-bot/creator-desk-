@@ -4,6 +4,7 @@ declare namespace Cloudflare {
     BUCKET?: R2Bucket;
     INITIAL_ADMIN_EMAIL?: string;
     YOUTUBE_API_KEY?: string;
+    YOUTUBE_EVALUATOR_ANALYTICS_APPROVED?: string;
     DEEPSEEK_API_KEY?: string;
     DEEPSEEK_MODEL?: string;
     NOXINFLUENCER_API_KEY?: string;

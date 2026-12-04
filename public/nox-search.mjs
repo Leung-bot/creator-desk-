@@ -549,8 +549,7 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     return `<section class="nox-ai-drawer">
       <div class="nox-ai-row">
         <div class="nox-ai-input-wrap">
-          <span class="nox-ai-badge">${ICON_SPARK} DeepSeek 拆需求（自动拆 L0 红线 / L1 降级阶梯 / L2 加分）· 0 聚星积分</span>
-          <textarea class="nox-brief-input" name="noxBrief" data-nox-brief="1" rows="2" maxlength="2500" placeholder="粘贴本项目 Brief（市场、受众、产品、不要哪类达人），自动生成当地语言赛道词、L0 红线与 L1 降级阶梯…" ${planning ? 'disabled' : ''}>${esc(brief)}</textarea>
+          <textarea class="nox-brief-input" aria-label="合作需求" name="noxBrief" data-nox-brief="1" rows="2" maxlength="2500" placeholder="粘贴本项目 Brief（市场、受众、产品、不要哪类达人），自动生成当地语言赛道词、L0 红线与 L1 降级阶梯…" ${planning ? 'disabled' : ''}>${esc(brief)}</textarea>
         </div>
         <div class="nox-ai-actions">
           <button type="button" class="nox-ai-run" data-nox-action="generate_plan" ${!canPlan ? 'disabled' : ''}>${ICON_SPARK}<span>${planning ? '策划中…' : plan ? '重新生成' : 'AI 生成方案'}</span></button>

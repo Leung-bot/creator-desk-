@@ -2,12 +2,14 @@ import {parseCSV,csvText,headers as csvHeaders} from './crm-csv.mjs';
 import {createMailUI} from './crm-mail.mjs?v=fixes2-5-20261126';
 import {createScreeningUI} from './crm-screening.mjs?v=six-fixes-20261127';
 import {createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash} from './discovery-workspace.mjs?v=ui5';
+import {createEvaluatorUI} from './crm-evaluator.mjs';
 import {renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs} from './crm-projects.mjs?v=ui3';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const names={discovery:'AI 达人发现与筛选',overview:'工作概览',creators:'达人档案',projects:'项目管理',mail:'邮件工作台',followups:'跟进待办',settings:'团队与设置'};
+const names={discovery:'AI 达人发现与筛选',evaluator:'合作测算',overview:'工作概览',creators:'达人档案',projects:'项目管理',mail:'邮件工作台',followups:'跟进待办',settings:'团队与设置'};
 const states=['待联系','待回复','待处理','洽谈中','已合作','未合作'];
 const iconPaths={
  discovery:'<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7 10.5h7m-3.5-3.5v7"/>',
+ evaluator:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2M8 16h2m4 0h2"/>',
  overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  creators:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
  projects:'<path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
@@ -60,7 +62,7 @@ function restoreProject(id,tab=null){resetProject();const saved=projectViews.get
 function go(v,id='',tab=null){const origin=v==='detail'?(view==='project'?selectedId:view==='detail'?detailProjectId:''):'';rememberProject();discoveryUI.leave();if(v==='project')restoreProject(id,tab);else resetProject();detailProjectId=origin&&project(origin)?origin:'';view=v;selectedId=id;if(v!=='detail'){query='';projectFilter='';ownerFilter='';statusFilter='';page=1;}if(v==='discovery')discoverySource=tab==='nox'?'nox':'discover';location.hash=v==='discovery'?discoveryHash(id,discoverySource):v==='detail'?`creator/${encodeURIComponent(id)}${detailProjectId?'?project='+encodeURIComponent(detailProjectId):''}`:v==='screening'?`screening/${encodeURIComponent(id)}`:v==='project'?`project/${encodeURIComponent(id)}/${projectTab}`:v;if(v==='discovery')discoveryUI.open({projectId:id,sourceType:discoverySource});if(v==='screening')screeningUI.open(id,{sourceType:'discover'});if(v==='detail'){loadActivities();mailUI.loadCreator(id);}if(v==='project'&&projectTab==='activity')loadProjectActivities();render();window.scrollTo({top:0,behavior:'instant'});}
 function showProjectTab(tab){if(view!=='project'||!Object.hasOwn(projectTabs,tab))return;projectTab=tab;projectPage=1;location.hash=`project/${encodeURIComponent(selectedId)}/${tab}`;if(tab==='activity')loadProjectActivities();render();}
 function revealActiveNav(){const nav=$('#nav'),active=$('#nav button.active');if(window.matchMedia?.('(max-width:760px)')?.matches&&active){nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);}}
-function render(){if(!data)return;$('#crumb').textContent=view==='project'?`项目管理 / ${project(selectedId)?.name||'项目'}`:view==='screening'?'项目管理 / YouTube 初筛':view==='detail'?'团队共享档案 / 跨项目记录':names[view];const navView=view==='screening'?'discovery':view==='project'?'projects':view==='detail'?'creators':view;$('#nav').innerHTML=Object.entries(names).map(([v,n])=>`<button type="button" data-nav="${v}" class="${navView===v?'active':''}" ${navView===v?'aria-current="page"':''}>${glyph(v)}<span>${n}</span></button>`).join('');revealActiveNav();$('#app').innerHTML=({discovery:()=>discoveryUI.render(),overview,creators:creatorList,projects:projectList,project:projectWorkspace,followups,settings,detail,screening:()=>screeningUI.render(),mail:()=>mailUI.render()}[view]||overview)();mailUI.afterRender();if(view==='screening')screeningUI.afterRender();if(view==='discovery')discoveryUI.afterRender();}
+function render(){if(!data)return;$('#crumb').textContent=view==='project'?`项目管理 / ${project(selectedId)?.name||'项目'}`:view==='screening'?'项目管理 / YouTube 初筛':view==='detail'?'团队共享档案 / 跨项目记录':names[view];const navView=view==='screening'?'discovery':view==='project'?'projects':view==='detail'?'creators':view;$('#nav').innerHTML=Object.entries(names).map(([v,n])=>`<button type="button" data-nav="${v}" class="${navView===v?'active':''}" ${navView===v?'aria-current="page"':''}>${glyph(v)}<span>${n}</span></button>`).join('');revealActiveNav();$('#app').innerHTML=({discovery:()=>discoveryUI.render(),evaluator:evaluatorPage,overview,creators:creatorList,projects:projectList,project:projectWorkspace,followups,settings,detail,screening:()=>screeningUI.render(),mail:()=>mailUI.render()}[view]||overview)();mailUI.afterRender();if(view==='screening')screeningUI.afterRender();if(view==='discovery')discoveryUI.afterRender();if(view==='evaluator')evaluatorUI.afterRender();}
 function projectWorkspace(){return renderProjectWorkspace({data,projectId:selectedId,tab:projectTab,query:projectQuery,status:projectStatus,owner:projectOwner,page:projectPage,activity:projectActivity,today:today(),heading,action,badge,statusBadge,ownerName,dateTime,canWrite:canWrite(),canEdit,canManageLink});}
 async function loadProjectActivities(append=false){
   if(view!=='project'||(append&&(projectActivity.loading||projectActivity.nextOffset===null)))return;
@@ -191,6 +193,11 @@ window.addEventListener('hashchange',()=>{
   if(creatorRoute&&creator(creatorRoute.id)){const origin=project(creatorRoute.projectId)?creatorRoute.projectId:'';if(view==='detail'&&selectedId===creatorRoute.id&&detailProjectId===origin)return;rememberProject();discoveryUI.leave();resetProject();view='detail';selectedId=creatorRoute.id;detailProjectId=origin;loadActivities();mailUI.loadCreator(selectedId);render();return;}
   if(names[h]&&view!==h){rememberProject();discoveryUI.leave();resetProject();detailProjectId='';view=h;selectedId='';render();}
 });
+let evaluatorUI;
+function evaluatorPage(){
+  evaluatorUI ??= createEvaluatorUI({getRoot:()=>$('#evaluator-root'),getProjects:()=>data?.projects??[],canWrite,saveResult:input=>api('evaluator.save',input),refreshCRM:()=>refresh(false)});
+  return evaluatorUI.render();
+}
 const screeningUI=createScreeningUI({getProject:project,getRole:()=>data?.me,api,refreshCRM:()=>refresh(false),toast});
 const discoveryUI=createDiscoveryWorkspace({getProjects:()=>data?.projects??[],getRole:()=>data?.me,screeningUI,getRoot:()=>$('#discovery-root'),onNavigate:({projectId,sourceType})=>go('discovery',projectId,sourceType),onNewProject:source=>projectForm('',source)});
 window.addEventListener('pagehide',()=>discoveryUI.leave());
