@@ -34,9 +34,11 @@ function harness(fetchActivity=async pid=>({items:[{id:pid+'-event',creator_id:'
 test('default entry and browser navigation retain discovery source and every legacy workspace destination',async()=>{
  const h=harness();for(const c of h.data.creators)c.updated_at='2026-11-23T00:00:00Z';h.location.hash='';await h.api.start();assert.equal(h.api.get().view,'discovery');
  const nav=h.node('#nav').innerHTML;assert.ok(nav.indexOf('data-nav="discovery"')<nav.indexOf('data-nav="overview"'));for(const key of ['overview','creators','projects','mail','followups','settings'])assert.ok(nav.includes(`data-nav="${key}"`));
- for(const [hash,pid,source] of [['#discovery/pa?source=nox','pa','nox'],['#discovery/pb','pb','discover'],['#discovery/pa?source=nox','pa','nox']]){
+ for(const [hash,pid,source] of [['#discovery/pa?source=nox','pa','nox'],['#discovery/pb','pb','nox'],['#discovery/pa?source=discover','pa','discover'],['#discovery/pa?source=nox','pa','nox']]){
   h.location.hash=hash;h.hashchange();assert.equal(h.api.get().view,'discovery');assert.equal(h.api.get().selectedId,pid);assert.equal(h.screenCalls.at(-1)[0],pid);assert.equal(h.screenCalls.at(-1)[1].sourceType,source);assert.equal(h.screenCalls.at(-1)[1].embedded,true);
  }
+ await h.click({nav:'overview'});assert.equal(h.api.get().view,'overview');
+ await h.click({nav:'discovery'});assert.equal(h.api.get().view,'discovery');assert.equal(h.screenCalls.at(-1)[1].sourceType,'nox');
  h.location.hash='#screening/pa';h.hashchange();assert.equal(h.api.get().view,'screening');assert.equal(h.screenCalls.at(-1)[1].sourceType,'discover');
  h.location.hash='#overview';h.hashchange();assert.equal(h.api.get().view,'overview');
  const broken=harness();broken.location.hash='#screening/%XX';await broken.api.start();assert.equal(broken.api.get().view,'discovery');assert.doesNotMatch(broken.node('#app').innerHTML,/先登录/);

@@ -11,9 +11,9 @@ PROVIDER_CREDENTIALS_KEY=REPLACE_WITH_32_BYTE_BASE64URL
 # Other members connect their own keys in the My API page.
 YOUTUBE_API_KEY=
 DEEPSEEK_API_KEY=
-DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_MODEL=deepseek-chat
 NOXINFLUENCER_API_KEY=
 
-# Existing operator-owned YouTube project approval only.
-# Personal YouTube connections do not inherit this setting.
-YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=false
+# Live YouTube evaluation is enabled by default whenever a member connects a YouTube API key.
+# Set to false to restrict the evaluator to mock samples only.
+# YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=false

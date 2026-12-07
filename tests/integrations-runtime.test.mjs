@@ -170,13 +170,17 @@ test('Nox searches use the caller key; Brief planning needs only their DeepSeek 
   const count=p.calls.length,foreign=await operate(ctx.db,ctx.admin,'project.save',{name:'Foreign project'});
   response=await handleNoxRequest(postNox('search',{projectId:foreign.id,keywords:'speaker'}),'search',options);assert.equal(response.status,403);assert.equal(p.calls.length,count);
 }));
-test('personal YouTube connections never inherit the global evaluator approval; mock samples remain available',()=>withScreeningDb(async ctx=>{
-  const h=harness(ctx),p=workload();await h.connect(ctx.admin,'youtube','fake-personal-owner-youtube');
-  const r=h.runtime(ctx.admin,p.fetcher);assert.equal((await r.resolveEvaluatorCredentials()).evaluatorApproved,false);
-  await assert.rejects(getEvaluatorSample({db:ctx.db,actor:ctx.admin,rawInput:{input:channelId,source:'youtube'},runtime:r}),rejected('LIVE_NOT_ENABLED'));
-  const mock=await getEvaluatorSample({db:ctx.db,actor:ctx.actor,rawInput:{input:'@creatordesk-demo',source:'mock'},runtime:h.runtime(ctx.actor,p.fetcher)});
-  assert.equal(mock.snapshot.source,'mock');assert.equal(p.calls.length,0);
-  await h.disconnect(ctx.admin,'youtube');await assert.rejects(r.resolveEvaluatorCredentials(),rejected('NOT_CONNECTED'));
+test('personal YouTube connections can run live evaluation with their own key unless explicitly disabled',()=>withScreeningDb(async ctx=>{
+  const h=harness(ctx),p=workload();await h.connect(ctx.actor,'youtube','fake-personal-alice-youtube');
+  const r=h.runtime(ctx.actor,p.fetcher);assert.equal((await r.resolveEvaluatorCredentials()).evaluatorApproved,true);
+  const live=await getEvaluatorSample({db:ctx.db,actor:ctx.actor,rawInput:{input:channelId,source:'youtube'},runtime:r});
+  assert.equal(live.snapshot.source,'youtube');assert.ok(p.calls.length>0);assert.ok(p.calls.every(c=>c.key==='fake-personal-alice-youtube'));
+  const disabled=h.runtime(ctx.actor,p.fetcher,{YOUTUBE_EVALUATOR_ANALYTICS_APPROVED:'false'});
+  assert.equal((await disabled.resolveEvaluatorCredentials()).evaluatorApproved,false);
+  await assert.rejects(getEvaluatorSample({db:ctx.db,actor:ctx.actor,rawInput:{input:channelId,source:'youtube'},runtime:disabled}),rejected('LIVE_NOT_ENABLED'));
+  const mock=await getEvaluatorSample({db:ctx.db,actor:ctx.actor,rawInput:{input:'@creatordesk-demo',source:'mock'},runtime:disabled});
+  assert.equal(mock.snapshot.source,'mock');
+  await h.disconnect(ctx.actor,'youtube');await assert.rejects(r.resolveEvaluatorCredentials(),rejected('NOT_CONNECTED'));
 }));
 test('comparison tasks bind the administrator own connection and idempotent replay never adopts a replacement key',()=>withScreeningDb(async ctx=>{
   const h=harness(ctx),p=workload();await h.connect(ctx.actor,'youtube');await h.connect(ctx.actor,'deepseek');

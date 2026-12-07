@@ -49,14 +49,14 @@ function harness(handler=async()=>run(),options={}){
 }
 
 test('discovery routes round-trip project and source while rejecting malformed and foreign inputs',()=>{
- assert.deepEqual(parseDiscoveryRoute('#discovery'),{projectId:'',sourceType:'discover'});
+ assert.deepEqual(parseDiscoveryRoute('#discovery'),{projectId:'',sourceType:'nox'});
  assert.deepEqual(parseDiscoveryRoute(discoveryHash('project space','manual')),{projectId:'project space',sourceType:'manual'});
  for(const hash of ['discovery/%XX','discovery/a/b','discovery/a?source=bad','discovery/a?source=manual&source=discover','discovery/a?token=secret','discovery/','discovery/a?source=manual?x','discovery/%2F','discovery/%00','screening/a'])assert.equal(parseDiscoveryRoute(hash),null,hash);
 });
 test('entry delegates selected project and mode to the same controller without owning an executor',async()=>{
  const opened=[],navigated=[],created=[],root={};let projectList=[{id:'p1',owner_id:'u',name:'Project <A>'}];
  const ui=createDiscoveryWorkspace({getProjects:()=>projectList,getRole:()=>({id:'u',role:'member'}),screeningUI:{leave(){},open:(...args)=>opened.push(args),render:()=>'<div id="screening-root"></div>',afterRender(){}},getRoot:()=>root,onNavigate:value=>navigated.push(value),onNewProject:source=>created.push(source)});
- await ui.open();assert.equal(opened.length,1);assert.equal(opened[0][0],'p1');assert.equal(opened[0][1].sourceType,'discover');assert.equal(opened[0][1].embedded,true);
+ await ui.open();assert.equal(opened.length,1);assert.equal(opened[0][0],'p1');assert.equal(opened[0][1].sourceType,'nox');assert.equal(opened[0][1].embedded,true);
  assert.ok(ui.render().includes('Project &lt;A&gt;'));ui.afterRender();opened[0][1].onSourceChange('manual');assert.deepEqual(navigated[0],{projectId:'p1',sourceType:'manual'});
  root.onclick({target:{closest:()=>({})},preventDefault(){}});assert.equal(created[0],'manual');ui.leave();opened[0][1].onSourceChange('discover');assert.equal(navigated.length,1);
  projectList=[];await ui.open({sourceType:'manual'});assert.match(ui.render(),/先建一个合作项目/);assert.equal(opened.length,1);ui.leave();
@@ -65,13 +65,13 @@ test('zero-project viewers cannot create while another owner can be selected for
  const ui=createDiscoveryWorkspace({getProjects:()=>[],getRole:()=>({id:'v',role:'viewer'}),screeningUI:{leave(){},render:()=>''},onNavigate(){},onNewProject(){assert.fail('viewer created project');},getRoot:()=>({})});ui.open();assert.doesNotMatch(ui.render(),/data-discovery-create/);assert.match(ui.render(),/联系项目负责人/);ui.leave();
 });
 test('discovery is one brief field and manual retains two textareas with escaped input',()=>{
- const discovery=screeningForm({brief:'<script>unsafe</script>'},{sourceType:'discover',limits});assert.equal((discovery.match(/<textarea/g)??[]).length,1);assert.doesNotMatch(discovery,/name="input_text"/);assert.match(discovery,/name="targetCount"/);assert.doesNotMatch(discovery,/<script>/);
- assert.equal((screeningForm({brief:'Manual'}).match(/<textarea/g)??[]).length,2);
+ const discovery=screeningForm({brief:'Stored project brief'},{sourceType:'discover',draft:{brief_override:'<script>unsafe</script>'},limits});assert.equal((discovery.match(/<textarea/g)??[]).length,1);assert.doesNotMatch(discovery,/name="input_text"/);assert.match(discovery,/name="targetCount"/);assert.doesNotMatch(discovery,/<script>|Stored project brief/);
+ assert.equal((screeningForm({brief:'Manual'}).match(/<textarea/g)??[]).length,2);assert.doesNotMatch(screeningForm({brief:'Manual'}),/Manual/);
 });
 test('creation drafts stay isolated across project and source switches without paid calls',async()=>{
  const h=harness();await h.open();assert.doesNotMatch(h.root.innerHTML,/source_manual|导入已有达人/);
  h.input('create',{brief_override:'Discover A',targetCount:7});await h.click('source_nox');
- await h.open('p2');assert.match(h.root.innerHTML,/Brief B/);assert.doesNotMatch(h.root.innerHTML,/Discover A/);h.input('create',{brief_override:'Discover B',targetCount:9});
+ await h.open('p2');assert.doesNotMatch(h.root.innerHTML,/Brief B|Discover A/);h.input('create',{brief_override:'Discover B',targetCount:9});
  await h.open('p1');assert.match(h.root.innerHTML,/Discover A/);assert.match(h.root.innerHTML,/value="7"/);
  assert.ok(h.calls.every(([a])=>['screening.status','screening.list'].includes(a)));h.ui.leave();
 });

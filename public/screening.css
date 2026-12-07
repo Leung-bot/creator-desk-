@@ -246,8 +246,10 @@
 .nox-pill-field>span,.nox-pill-range>span{font-weight:500;white-space:nowrap}
 .nox-pill-field select,.nox-pill-field input,.nox-pill-range input{border:0;min-height:24px;height:24px;padding:0 2px;background:transparent;font-size:12px;color:var(--color-ink);font-weight:500;box-shadow:none}
 .nox-pill-field select{width:auto;padding-right:18px;background-position:right 0 center;background-size:12px 12px}
-.nox-pill-field input{width:54px}
-.nox-pill-range input{width:58px}
+.nox-pill-field input{width:68px;min-width:44px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.nox-pill-field input[name="followerFemalePctMin"]{width:42px;min-width:34px}
+.nox-pill-range input{width:78px;min-width:46px;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.nox-pill-field input::-webkit-outer-spin-button,.nox-pill-field input::-webkit-inner-spin-button,.nox-pill-range input::-webkit-outer-spin-button,.nox-pill-range input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .nox-pill-range em{font-style:normal;color:var(--color-placeholder)}
 .nox-pill-field.is-set,.nox-pill-range.is-set,.nox-more-btn.is-set{border-color:#A5B4FC;background:#EEF2FF;color:#4338CA}
 .nox-pill-field.is-set select,.nox-pill-field.is-set input,.nox-pill-range.is-set input{color:#312E81;font-weight:600}
@@ -367,8 +369,10 @@
 .screening-page .nox-workbench .nox-count-select{width:auto;min-width:94px;min-height:34px;padding:4px 28px 4px 10px;border:0;border-left:1px solid var(--color-rule);border-radius:0;background-color:transparent;font-size:12.5px;color:var(--color-ink-2)}
 .screening-page .nox-workbench .nox-pill-field select,.screening-page .nox-workbench .nox-pill-field input,.screening-page .nox-workbench .nox-pill-range input{border:0;min-height:24px;height:24px;padding:0 2px;background-color:transparent;font-size:12px;color:var(--color-ink);font-weight:500;box-shadow:none}
 .screening-page .nox-workbench .nox-pill-field select{width:auto;padding-right:18px;background-position:right 0 center;background-size:12px 12px}
-.screening-page .nox-workbench .nox-pill-field input{width:54px}
-.screening-page .nox-workbench .nox-pill-range input{width:58px}
+.screening-page .nox-workbench .nox-pill-field input{width:68px;min-width:44px}
+.screening-page .nox-workbench .nox-pill-field input[name="followerFemalePctMin"]{width:42px;min-width:34px}
+.screening-page .nox-workbench .nox-pill-range input{width:78px;min-width:46px}
+@supports (field-sizing:content){.nox-pill-field input,.nox-pill-range input,.screening-page .nox-workbench .nox-pill-field input,.screening-page .nox-workbench .nox-pill-range input{width:auto;field-sizing:content}}
 .screening-page .nox-workbench .nox-pill-toggle input[type=checkbox]{width:13px;height:13px;flex:0 0 13px;min-height:0;margin:0}
 .screening-page .nox-workbench .nox-col-check input[type=checkbox]{width:15px;height:15px;flex:0 0 15px;min-height:0;margin:0}
 .screening-page .nox-workbench .nox-brief-input{width:100%;min-height:54px;padding:8px 11px;font-size:13px;line-height:1.5;resize:vertical;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF}

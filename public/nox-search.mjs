@@ -163,10 +163,7 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
   const paidDetails = new Map();
 
   const getMode = projectId => projectModes.get(projectId) || 'search';
-  const getBrief = project => {
-    if (!projectBriefs.has(project.id)) projectBriefs.set(project.id, String(project.brief || project.description || '').trim());
-    return projectBriefs.get(project.id);
-  };
+  const getBrief = project => projectBriefs.get(project.id) ?? '';
   const getForm = projectId => {
     if (!projectForms.has(projectId)) projectForms.set(projectId, defaultForm());
     return projectForms.get(projectId);

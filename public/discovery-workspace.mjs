@@ -1,7 +1,7 @@
 import { esc } from './shared/html.mjs';
 
-export function discoveryHash(projectId='',sourceType='discover'){
- return 'discovery'+(projectId?'/'+encodeURIComponent(projectId):'')+(sourceType==='manual'||sourceType==='nox'?'?source='+sourceType:'');
+export function discoveryHash(projectId='',sourceType='nox'){
+ return 'discovery'+(projectId?'/'+encodeURIComponent(projectId):'')+(sourceType==='manual'||sourceType==='nox'||sourceType==='discover'?'?source='+sourceType:'');
 }
 export function parseDiscoveryRoute(hash){
  try{
@@ -11,7 +11,7 @@ export function parseDiscoveryRoute(hash){
   if(projectId.includes('/')||/[\u0000-\u001f\u007f]/u.test(projectId))return null;
   const params=new URLSearchParams(query);
   if([...params.keys()].some(key=>key!=='source')||params.getAll('source').length>1)return null;
-  const sourceType=params.get('source')??'discover';if(!['manual','discover','nox'].includes(sourceType))return null;
+  const sourceType=params.get('source')??'nox';if(!['manual','discover','nox'].includes(sourceType))return null;
   return {projectId,sourceType};
  }catch{return null;}
 }
@@ -19,9 +19,9 @@ export function parseDiscoveryRoute(hash){
 // Owns project navigation only. All task requests and scheduling remain in the
 // existing screening controller; there is no second executor here.
 export function createDiscoveryWorkspace({getProjects,getRole,screeningUI,onNavigate,onNewProject,getRoot=()=>document.querySelector('#discovery-root')}){
- let projectId='',sourceType='discover',lastProjectId='',active=false;
+ let projectId='',sourceType='nox',lastProjectId='',active=false;
  function open(route={}){
-  screeningUI.leave();active=true;sourceType=['manual','nox'].includes(route.sourceType)?route.sourceType:'discover';
+  screeningUI.leave();active=true;sourceType=['manual','discover'].includes(route.sourceType)?route.sourceType:'nox';
   const projects=getProjects()??[];
   projectId=route.projectId||((projects.some(p=>p.id===lastProjectId)&&lastProjectId)||(projects.length===1?projects[0].id:''));
   if(projectId&&projects.some(p=>p.id===projectId)){

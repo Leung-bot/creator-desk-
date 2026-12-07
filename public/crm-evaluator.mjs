@@ -136,6 +136,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
       </div>
       ${refreshError ? `<div class="notice evaluator-review" role="status">${esc(refreshError)} 当前显示上一次样本。</div>` : ''}
       <dl class="evaluator-metrics" data-evaluator-metrics>${metrics(report)}</dl>
+      <p class="evaluator-text evaluator-notes">预估 CPM 与报价上限为基于公开播放量的第三方独立计算，非 YouTube / Google 官方指标；使用真实取数请遵守所属 YouTube API 项目的服务条款。</p>
       <div data-evaluator-review>${review(report)}</div>
     </section>
     <section class="panel evaluator-details">
