@@ -84,11 +84,17 @@ test('redirect responses are rejected without a second credentialed request', as
 test('quota/auth/permission failures are distinguishable and never retried', async () => {
   for (const [code, expected] of [['INSUFFICIENT_CREDIT', 402], ['INVALID_API_KEY', 401], ['FORBIDDEN', 403]]) {
     let calls = 0;
-    await assert.rejects(noxRequest('secret', '/api/v1/quota', undefined, async () => {
-      calls++; return Response.json({ success: false, error_code: code, summary: 'secret must not be echoed' });
+    await assert.rejects(noxRequest('secret', '/api/v1/quota', undefined, async (_url, init) => {
+      calls++;
+      assert.equal(init.headers['Content-Type'], undefined);
+      return Response.json({ success: false, error_code: code, summary: 'secret must not be echoed' });
     }), e => e.status === expected && !e.message.includes('secret'));
     assert.equal(calls, 1);
   }
+  for (const status of [401, 403, 429]) {
+    await assert.rejects(noxRequest('secret', '/api/v1/quota', undefined, async () => new Response('<html>gateway</html>', { status })), e => e.status === status && !e.message.includes('secret'));
+  }
+  await assert.rejects(noxRequest('secret', '/api/v1/quota', undefined, async () => new Response('<html>not json</html>', { status: 200 })), e => e.status === 502 && e.code === 'INVALID_RESPONSE');
 });
 
 const migrations = [

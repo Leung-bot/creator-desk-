@@ -151,7 +151,7 @@ test('result distinguishes failed stages and model verdicts and rejects unsafe s
 test('results explain code-only provider errors without requiring stored error prose', () => {
   for (const [errorCode, message] of [
     ['MODEL_OUTPUT_TRUNCATED', '模型输出被截断，本次结果未采用'],
-    ['MODEL_AUTH_ERROR', '模型服务鉴权失败，请检查服务端密钥和访问权限'],
+    ['MODEL_AUTH_ERROR', '模型服务鉴权失败，请在“我的 API”检查连接和访问权限'],
     ['YOUTUBE_TIMEOUT', 'YouTube 资料读取超时，可手动重试'],
     ['MODEL_RATE_LIMIT', '模型服务请求过于频繁，任务已暂停'],
   ]) {

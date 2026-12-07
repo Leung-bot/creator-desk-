@@ -2,7 +2,8 @@ import { sql } from 'drizzle-orm';
 import { foreignKey, integer, primaryKey, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 export const members = sqliteTable('crm_members', {
   id: text('id').primaryKey(), email: text('email').notNull(), userId: text('user_id'), name: text('name').notNull(),
-  role: text('role').notNull().default('member'), active: integer('active').notNull().default(1), createdAt: text('created_at').notNull()
+  role: text('role').notNull().default('member'), active: integer('active').notNull().default(1), createdAt: text('created_at').notNull(),
+  apiVerificationAfter: integer('api_verification_after').notNull().default(0)
 }, t => [uniqueIndex('crm_member_email').on(t.email), uniqueIndex('crm_member_user').on(t.userId)]);
 export const projects = sqliteTable('crm_projects', {
   id: text('id').primaryKey(), name: text('name').notNull(), client: text('client').notNull().default(''), brief: text('brief').notNull().default(''),
@@ -97,3 +98,22 @@ export const evaluatorAliases = sqliteTable('evaluator_aliases', {
   }).onDelete('cascade'),
   index('evaluator_alias_channel').on(t.source, t.channelId),
 ]);
+
+export const providerConnections = sqliteTable('crm_provider_connections', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull(),
+  credentialCipher: text('credential_cipher'),
+  cipherKeyId: text('cipher_key_id'),
+  modelId: text('model_id').notNull().default(''),
+  keyHint: text('key_hint').notNull().default(''),
+  status: text('status').notNull().default('disconnected'),
+  credentialRevision: integer('credential_revision').notNull().default(0),
+  version: integer('version').notNull().default(0),
+  verifiedAt: text('verified_at'),
+  verifiedForRevision: integer('verified_for_revision'),
+  lastErrorCode: text('last_error_code').notNull().default(''),
+  verificationJson: text('verification_json').notNull().default('{}'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, t => [uniqueIndex('crm_provider_owner_service').on(t.ownerId, t.provider)]);

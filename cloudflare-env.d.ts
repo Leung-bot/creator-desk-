@@ -7,6 +7,7 @@ declare namespace Cloudflare {
     YOUTUBE_EVALUATOR_ANALYTICS_APPROVED?: string;
     DEEPSEEK_API_KEY?: string;
     DEEPSEEK_MODEL?: string;
+    PROVIDER_CREDENTIALS_KEY?: string;
     NOXINFLUENCER_API_KEY?: string;
     GMAIL_CLIENT_ID?: string;
     GMAIL_CLIENT_SECRET?: string;

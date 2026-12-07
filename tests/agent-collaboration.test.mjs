@@ -15,7 +15,7 @@ test('recovered candidate keeps historical errors in the timeline without showin
 test('code-only provider errors explain failed roles and collection failures',()=>{
  for(const [code,message,failedStage,role] of [
   ['MODEL_OUTPUT_TRUNCATED','模型输出被截断，本次结果未采用','research','researcher'],
-  ['MODEL_AUTH_ERROR','模型服务鉴权失败，请检查服务端密钥和访问权限','analyze','analyst'],
+  ['MODEL_AUTH_ERROR','模型服务鉴权失败，请在“我的 API”检查连接和访问权限','analyze','analyst'],
   ['YOUTUBE_TIMEOUT','YouTube 资料读取超时，可手动重试','collect',null],
  ]){
   const html=agentCollaboration(run({candidates:[{id:'c',stage:'failed',body:{failedStage,errorCode:code}}]}));

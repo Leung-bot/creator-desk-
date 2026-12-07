@@ -29,7 +29,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-export function sites({ mockAuth = true } = {}): Plugin {
+export function sites({ mockAuth = true, autoSignIn = true } = {}): Plugin {
   let root = process.cwd();
   let command: "build" | "serve" = "build";
 
@@ -105,7 +105,12 @@ export function sites({ mockAuth = true } = {}): Plugin {
         const signIn = url.pathname === "/signin-with-chatgpt";
         const signOut = url.pathname === "/signout-with-chatgpt";
         if (!signIn && !signOut) {
-          if (signInCookies.length === 1 && signInCookies[0] === "1") {
+          const explicitlySignedOut =
+            signInCookies.length === 1 && signInCookies[0] === "0";
+          const signedIn =
+            (signInCookies.length === 1 && signInCookies[0] === "1") ||
+            (autoSignIn && signInCookies.length === 0 && !explicitlySignedOut);
+          if (signedIn) {
             setHeader(request, "oai-authenticated-user-id", localUserId);
             setHeader(request, "oai-authenticated-user-email", localEmail);
             setHeader(
@@ -163,8 +168,8 @@ export function sites({ mockAuth = true } = {}): Plugin {
         );
         response.setHeader(
           "Set-Cookie",
-          `${localCookieName}=${signIn ? "1" : ""}; Path=/; ${
-            signOut ? "Max-Age=0; " : ""
+          `${localCookieName}=${signIn ? "1" : autoSignIn ? "0" : ""}; Path=/; ${
+            signOut && !autoSignIn ? "Max-Age=0; " : ""
           }HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
         );
         response.end();

@@ -19,7 +19,7 @@ async function requestSample(input) {
     body: JSON.stringify(input),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(result.message || '暂时无法读取样本，请稍后重试。'), { code: result.code });
+  if (!response.ok) throw Object.assign(new Error(result.message || '暂时无法读取样本，请稍后重试。'), { code: result.code, requiredProviders: result.requiredProviders });
   return result;
 }
 
@@ -44,6 +44,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
   let loading = false;
   let saving = false;
   let error = '';
+  let requiredProviders = [];
   let saved = '';
   let lastBoundRoot = null;
   const excluded = new Set();
@@ -78,7 +79,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
   }
 
   function notice() {
-    if (error) return `<div class="notice error" role="alert">${esc(error)}</div>`;
+    if (error) return `<div class="notice error" role="alert">${esc(error)}${requiredProviders.includes('youtube') ? '<p><button type="button" data-integration-open="youtube">连接我的 YouTube</button></p>' : ''}</div>`;
     if (saved) return `<div class="notice" role="status">${esc(saved)}</div>`;
     return '';
   }
@@ -213,6 +214,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
     if (loading || saving || !canWrite()) return;
     loading = true;
     error = '';
+    requiredProviders = [];
     saved = '';
     updateControls();
     updateResult();
@@ -228,6 +230,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
       loaded = { ...next, query };
     } catch (failure) {
       error = failure.message;
+      requiredProviders = failure.requiredProviders || [];
     } finally {
       loading = false;
       updateControls();
@@ -258,6 +261,7 @@ export function createEvaluatorUI({ getRoot, getProjects, canWrite, saveResult, 
       if (failure.code === 'DO_NOT_CONTACT') loaded.crm = { ...loaded.crm, status: 'do_not_contact' };
       if (failure.code === 'SAMPLE_CHANGED') loaded.cache = 'stale';
       error = failure.message;
+      requiredProviders = failure.requiredProviders || [];
     } finally {
       saving = false;
       updateControls();

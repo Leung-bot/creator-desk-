@@ -321,6 +321,7 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     if (!response.ok) {
       const err = Error(payload.message || '请求未完成。');
       err.code = payload.code;
+      err.requiredProviders = payload.requiredProviders;
       err.status = response.status;
       throw err;
     }
@@ -450,7 +451,7 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
       return `<div class="nox-credit-pill is-error"><span>${esc(statusError)}</span><button type="button" class="nox-icon-btn" data-nox-action="refresh_status" title="重新检查">${ICON_REFRESH}</button></div>`;
     }
     if (!status?.connected) {
-      return `<div class="nox-credit-pill is-warn"><span>未配置 <code>NOXINFLUENCER_API_KEY</code></span><button type="button" class="nox-icon-btn" data-nox-action="refresh_status" title="重新检查">${ICON_REFRESH}</button></div>`;
+      return `<div class="nox-credit-pill is-warn"><span>尚未连接我的聚星</span><button type="button" class="textbtn" data-integration-open="nox">连接聚星</button><button type="button" class="nox-icon-btn" data-nox-action="refresh_status" title="重新检查">${ICON_REFRESH}</button></div>`;
     }
     const priceBits = [];
     if (typeof status.searchPrice === 'number') priceBits.push(`搜 ${formatNum(status.searchPrice)}`);
@@ -1045,6 +1046,7 @@ export function createNoxSearchUI({ api, refreshCRM, toast, onSendToScreening, o
     return `<div class="nox-workbench">
       ${commandHeaderMarkup(project, writable)}
       ${budgetBlockBannerMarkup(project, writable)}
+      ${writable && status?.modelConfigured === false ? '<p class="notice">AI 拆需求需要你的 DeepSeek 连接。<button type="button" data-integration-open="deepseek">连接我的 DeepSeek</button></p>' : ''}
       ${searchError ? `<p class="notice error nox-error-banner" role="alert">${esc(searchError)}</p>` : ''}
       ${mode === 'lookalikes' ? lookalikesRibbonMarkup(project, writable) : searchRibbonMarkup(project, writable)}
       ${resultsMarkup(project, writable)}

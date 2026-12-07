@@ -1,3 +1,4 @@
+import { createIntegrationsUI } from '../public/crm-integrations.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -20,7 +21,7 @@ function harness(fetchActivity=async pid=>({items:[{id:pid+'-event',creator_id:'
     FormData:class{constructor(form){this.values=Object.entries(form.values??{});}*[Symbol.iterator](){yield* this.values;}},
     renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
     createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
-    createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
+    createIntegrationsUI, createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
     createScreeningUI:()=>({leave(){},open:(...args)=>screenCalls.push(args),render:()=>'',afterRender(){}}),
     fetch:async(url,options)=>{requests.push({url,options});if(options?.method==='POST'){const {action,input}=JSON.parse(options.body);if(action==='project.save'&&!input.id){const id='new-project-'+data.projects.length;data.projects.push({...input,id});return Response.json({id});}}const q=new URL(url,'http://local.test').searchParams;if(q.get('action')==='activities')return Response.json({items:[],nextOffset:null});if(q.get('action')==='project.activities')return Response.json(await fetchActivity(q.get('project_id'),q.get('offset')));return Response.json(data);}
   });
@@ -155,7 +156,7 @@ test('project owners see link and follow-up controls consistently across overvie
 test('search inputs defer updates during IME composition and update only the results container when present',async()=>{
   const handlers=new Map(),windows=new Map(),requests=[];
   const resultsNode={innerHTML:''},countNode={textContent:''},projectResultsNode={innerHTML:''};
-  const appNode={innerHTML:'',querySelector(sel){
+  const appNode={innerHTML:'',addEventListener(){},querySelector(sel){
     if(sel==='[data-creator-results]')return resultsNode;
     if(sel==='[data-creator-count]')return countNode;
     if(sel==='[data-project-roster-results]')return projectResultsNode;
@@ -173,7 +174,7 @@ test('search inputs defer updates during IME composition and update only the res
     renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
     createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
     csvText:rows=>rows.map(r=>r.join(',')).join('\n'),csvHeaders:['达人名称'],
-    createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
+    createIntegrationsUI, createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
     createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
     fetch:async(url,options)=>{requests.push({url,options});return Response.json(data);}
   });
@@ -226,7 +227,7 @@ test('exportCsv audits via lightweight export.csv_audit without calling full exp
     renderProjectWorkspace,parseProjectRoute,parseCreatorRoute,projectTabs,
     createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
     csvText:rows=>rows.map(r=>r.join(',')).join('\n'),csvHeaders:['达人名称','平台','平台账号','主页链接','邮箱','国家或地区','内容领域','粉丝量','联系方式来源','备注'],
-    createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
+    createIntegrationsUI, createMailUI:()=>({loadStatus:async()=>{},afterRender(){},loadCreator(){},handleReturn(){},creatorPanel:()=>''}),
     createScreeningUI:()=>({leave(){},open(){},render:()=>'',afterRender(){}}),
     fetch:async(_url,options)=>{if(options?.method==='POST'){const body=JSON.parse(options.body);actions.push(body.action);return Response.json({audited:true});}return Response.json(data);}
   });

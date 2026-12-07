@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "ec91d915971ab95f51643e2025b5aada0c9913a6",
+  "secret": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM",
+  "context": "token:legacy-mailbox",
+  "value": {
+    "access_token": "legacy-fixture-token",
+    "refresh_token": "legacy-fixture-refresh"
+  },
+  "ciphertext": "Z8nIZY2UFLeLKT9K.bWix4H9kNP_TNuKa4N36QIQdoL8YZ1ZIw0UST1LQwT6Nq68ee3j_Pybi0aFFMd0WS2UkN6vVvO0WAU9eP5fkkjBRD1jXylC7f4fYiKZ5sXPPDvvvfju1ahpxfdpUJvBt"
+}

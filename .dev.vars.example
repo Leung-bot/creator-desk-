@@ -1,0 +1,19 @@
+# Copy to .dev.vars for local development. Never commit real values.
+# For the existing portable local demo only, set this to seedy@sites.test.
+INITIAL_ADMIN_EMAIL=replace-with-owner@example.com
+
+# Required to save personal connections. Generate once with:
+# node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+# Keep this independent of the mail encryption key. Back it up securely.
+PROVIDER_CREDENTIALS_KEY=REPLACE_WITH_32_BYTE_BASE64URL
+
+# Optional compatibility presets: only INITIAL_ADMIN_EMAIL can use them.
+# Other members connect their own keys in the My API page.
+YOUTUBE_API_KEY=
+DEEPSEEK_API_KEY=
+DEEPSEEK_MODEL=deepseek-flash
+NOXINFLUENCER_API_KEY=
+
+# Existing operator-owned YouTube project approval only.
+# Personal YouTube connections do not inherit this setting.
+YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=false

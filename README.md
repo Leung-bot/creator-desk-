@@ -7,7 +7,7 @@
 **面向出海红人营销团队的全链路工作台**  
 AI 拆词寻源 · 控本排雷 · 合作测算 · 防撞单建联 CRM
 
-[![Tests](https://img.shields.io/badge/tests-639%20passing-2da44e?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-683%20passing-2da44e?style=flat-square)](tests/)
 [![Runtime](https://img.shields.io/badge/runtime-Cloudflare%20Workers-000000?style=flat-square)](package.json)
 [![Database](https://img.shields.io/badge/DB-D1%20%2B%20Drizzle-f38020?style=flat-square)](db/schema.ts)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.13-339933?style=flat-square)](package.json)
@@ -41,21 +41,26 @@ AI 拆词寻源 · 控本排雷 · 合作测算 · 防撞单建联 CRM
 <table>
   <tr>
     <td width="50%">
+      <img src="docs/images/05-evaluator.jpg" alt="合作测算与 CPM 报价评估" width="100%" />
+      <br />
+      <sub><b>合作测算与 CPM 评估</b> · 均播 / 中位数 / P25、改价即时重算 CPM 与报价上限</sub>
+    </td>
+    <td width="50%">
       <img src="docs/images/01-overview.jpg" alt="工作概览与今日待办" width="100%" />
       <br />
       <sub><b>工作概览与今日待办</b> · 按北京时间汇总团队跟进进度、待回复与逾期提醒</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%">
       <img src="docs/images/03-human-review.jpg" alt="四问决策卡与人工复核" width="100%" />
       <br />
       <sub><b>四问决策卡与人工复核</b> · 聚焦先看谁 / 原文依据 / 资料缺口 / 下一步</sub>
     </td>
-  </tr>
-  <tr>
-    <td colspan="2">
+    <td width="50%">
       <img src="docs/images/04-creator-detail.jpg" alt="达人共享档案与跨项目沟通时间线" width="100%" />
       <br />
-      <sub><b>达人共享档案与跨项目时间线</b> · 历史合作记录、多项目报价、手工纪要与邮箱往来统一视图</sub>
+      <sub><b>达人共享档案与跨项目时间线</b> · 历史合作记录、多项目报价与邮箱往来统一视图</sub>
     </td>
   </tr>
 </table>
@@ -95,63 +100,54 @@ flowchart LR
 | 层次 | 选型 | 说明 |
 | :--- | :--- | :--- |
 | **应用框架与运行时** | Next.js 16 (Vinext) + Cloudflare Workers | API 路由与静态工作台统一部署 |
-| **数据库与迁移** | Cloudflare D1 (SQLite) + Drizzle ORM | `0000`–`0005` 增量 SQL 迁移管理 |
+| **数据库与迁移** | Cloudflare D1 (SQLite) + Drizzle ORM | `0000`–`0006` 增量 SQL 迁移管理 |
 | **前端交互** | 原生浏览器 ESM 模块 + 飞书风浅色 CSS | 零前端打包链路，前后端共享 `public/shared/` 纯函数 |
-| **外部服务集成** | YouTube Data API v3 · 聚星 · DeepSeek · 飞书 / Gmail | 密钥全部留存服务端，浏览器零暴露 |
-| **测试与类型校验** | Node 内置 `node:test` (639 用例) · Zod · TypeScript | 边界参数严格 Schema 校验 |
+| **外部服务集成** | YouTube Data API v3 · 聚星 · DeepSeek · 飞书 / Gmail | 支持网页「我的 API」加密接入，浏览器零暴露 |
+| **测试与类型校验** | Node 内置 `node:test` (683 用例) · Zod · TypeScript | 边界参数严格 Schema 校验 |
 
 ```text
 creator-desk/
-├── app/api/                  # CRM、寻源、合作测算、邮件与备份 API 路由
-├── db/ & drizzle/            # Drizzle 表定义与 0000~0005 SQL 迁移脚本
+├── app/api/                  # CRM、寻源、合作测算、个人 API、邮件与备份路由
+├── db/ & drizzle/            # Drizzle 表定义与 0000~0006 SQL 迁移脚本
 ├── lib/
 │   ├── crm.mjs               # 共享达人档案、项目关联与防撞单核心逻辑
+│   ├── integrations/         # 个人 API AES-GCM 加密存储、验证与运行时解析
 │   ├── screening/            # YouTube 初筛、多步证据校验与身份索引
 │   └── evaluator/            # 合作测算 YouTube 适配、D1 24h 缓存与服务层
 ├── public/
 │   ├── shared/               # 前后端同构纯函数（evaluator-math、nox-tiering 等）
 │   ├── workspace.html        # 工作台主入口
-│   └── crm-*.mjs             # 寻源、合作测算、项目管理与邮件视图模块
-├── scripts/                  # 本地演示种子数据与发布前密钥清理脚本
-└── tests/                    # 639 项单元测试与集成测试
+│   └── crm-*.mjs             # 寻源、合作测算、我的 API、项目管理与邮件视图
+├── scripts/                  # 一键本地启动、演示种子与发布前密钥清理脚本
+└── tests/                    # 683 项单元测试与集成测试
 ```
 
 <a id="quickstart"></a>
 ## 🚀 本地快速启动
 
-需要 **Node.js >= 22.13.0** 与 Git：
+需要 **Node.js >= 22.13.0** 与 Git，**两行命令直接跑起来**（自动建表补迁移、自动生成本地加密密钥、本机访问自动免登录）：
 
 ```sh
-# 1. 安装依赖并生成本地 Wrangler 配置
 npm run install:ci
-npm run build
-
-# 2. 初始化本地 D1 数据库（首次空库执行 0000~0005 迁移与本地演示种子）
-for f in drizzle/0000_free_leo.sql \
-         drizzle/0001_rainy_wildside.sql \
-         drizzle/0002_youtube_screening.sql \
-         drizzle/0003_colorful_pixie.sql \
-         drizzle/0004_identity_and_indexes.sql \
-         drizzle/0005_evaluator_cache.sql \
-         scripts/seed-local-preview.sql; do
-  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js \
-    d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file "$f"
-done
-
-# 3. 启动本地工作台
-npm run dev -- --hostname 127.0.0.1 --port 5173
+npm run start:local
 ```
 
-启动后访问本地开发登录入口：
-`http://127.0.0.1:5173/signin-with-chatgpt?return_to=%2Fworkspace.html`
+启动后直接打开浏览器访问：`http://127.0.0.1:5173`
 
-> [!NOTE]
-> 如需连接真实外部接口，请在根目录创建 `.dev.vars`（已被 `.gitignore` 忽略，切勿提交），按 [本地环境与迁移配置指南](docs/youtube-screening-setup.md) 配置 `YOUTUBE_API_KEY`、`DEEPSEEK_API_KEY`、`NOXINFLUENCER_API_KEY` 等服务端变量。
+- **没有 API Key**：进入「AI 达人发现与筛选 → 查看合成流程样例」或「合作测算 → 加载模拟样本」，零配置体验全流程。
+- **有自己的 API Key**：点击左侧 **「我的 API」** 直接粘贴验证 YouTube / DeepSeek / 聚星 Key，无需手工编辑环境变量（详见 [个人 API 接入说明](docs/personal-api-connections.md)）。
 
-运行全量测试与类型检查：
+<details>
+<summary>高级 / 手动初始化与环境变量配置（可选）</summary>
+
+如需手动分步初始化或用于线上托管部署，可复制 [`.dev.vars.example`](.dev.vars.example) 为 `.dev.vars`，并参考 [本地环境、迁移与发布指南](docs/youtube-screening-setup.md) 依次执行 `drizzle/0000`–`0006` 迁移与 `scripts/prepare-screening-release.mjs` 发布清理。
+
+</details>
+
+运行全量离线测试与类型检查：
 
 ```sh
-npm test
+npm run test:offline
 npm run typecheck -- --incremental false
 ```
 

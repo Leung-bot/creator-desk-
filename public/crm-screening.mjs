@@ -106,6 +106,7 @@ export function createScreeningUI({
     items = [],
     connection = null,
     error = '',
+    requiredProviders = [],
     validation = '',
     draft = null,
     criteria = null,
@@ -163,6 +164,7 @@ export function createScreeningUI({
   const fail = (e, g, r) => {
     if (!current(g, r)) return;
     error = e.code === 'IDENTITY_CONFLICT' ? '频道身份不一致，请人工核对和修正已有达人档案后重试。' : e.message || '操作未完成，请重试。';
+    requiredProviders = e.requiredProviders || [];
     paint();
   };
   const root = () => document.querySelector('#screening-root');
@@ -333,12 +335,25 @@ export function createScreeningUI({
     const p=getProject(projectId);if(!p)return '<p class="notice">项目不存在。</p>';
     const write=writable(),discover=isDiscover(),locked=run?.settings?.rubric_confirmed;
     const service=connectionPresentation(connection,run,error);
+    const missing = [...new Set([...requiredProviders, ...(connection && sourceType !== 'nox' ? [!connection.youtubeConfigured && 'youtube', !connection.modelConfigured && 'deepseek'].filter(Boolean) : [])])];
+    const connect = write && missing.length ? `<div class="notice" role="status">先连接本次任务需要的服务。<div class="actions">${missing.filter(p=>['youtube','deepseek','nox'].includes(p)).map(p=>`<button type="button" data-integration-open="${p}">连接我的 ${{youtube:'YouTube',deepseek:'DeepSeek',nox:'聚星'}[p]}</button>`).join('')}</div></div>` : '';
     const creation=write&&!run?`<section class="panel discovery-create"><div class="screening-mode" role="group" aria-label="找人方式"><button type="button" data-screening-action="source_nox" aria-pressed="${sourceType==='nox'}" ${busy?'disabled':''}>聚星多平台找人</button><button type="button" data-screening-action="source_discover" aria-pressed="${sourceType==='discover'}" ${busy?'disabled':''}>YouTube AI 主动找人</button></div>${sourceType==='nox'?noxUI.render({project:p,writable:write}):`<h2>这次要为谁、找什么样的达人？</h2>${screeningForm(p,{sourceType,draft:draft??{},limits:connection?.discovery,disabled:busy||!creationReady(),pending:busy})}<div role="status">${validation}</div>`}</section>`:'';
     const controls=run?`<section class="panel screening-controls${run.status==='complete'?' screening-controls--complete':''}"><div class="screening-actions">${button('查看协作记录','agent_task')}${button('返回新建任务','new','',busy)}${button('刷新当前任务','reload','',busy)}${write&&processing()?button(auto?'本页正在处理':'继续处理','continue','',busy||auto||run.hasActiveStep||!!confirmation)+button('暂停','pause'):write&&run.status==='paused'&&(!discover||!locked||run.discovery?.phase==='completed')?button('继续处理','resume','',busy||!!confirmation):''}${write&&run.status==='batch_complete'&&run.active_until<(run.total??run.input_count)?button('确认开放下一批（最多20个）','next_batch','',busy||!!confirmation):''}</div>${write&&!locked?`${run.settings?.plan_error?`<p class="notice">标准整理未完成：${esc(screeningErrorMessage(run.settings.plan_error))}。可手动填写${discover?'标准和搜索方案':'标准'}。</p>`:''}${run.settings?.plan_error==='MODEL_OUTCOME_UNKNOWN'?`<label><input type="checkbox" data-screening-check="planner" ${checks.get('planner')?'checked':''}>我确认上次请求可能已计费，允许恢复后重新整理标准</label>`:''}${button('整理 / 重试标准（会调用模型）','plan','',busy||(run.planner_calls??0)>=2)}${proposalForm()}`:write&&discover&&run.discovery?.phase==='empty'?discoveryForm():''}${locked&&run.rubric?`<details class="screening-confirmed"><summary>本次已确认标准（版本 ${text(run.rubric_version)}）</summary>${Object.entries(rubricLabels).map(([k,label])=>`<p>${label}：${esc(Array.isArray(run.rubric[k])?run.rubric[k].join('；'):run.rubric[k])||'未指定'}</p>`).join('')}${hardFilterSummary(run.rubric.hard_filters)}</details>`:''}</section>`:'';
-    return `<div class="screening-page">${embedded?`<div class="screening-project-context"><span>${esc(p.name)}</span><a href="#project/${encodeURIComponent(p.id)}">查看本项目</a></div>`:`<div class="heading"><div><h1>YouTube 初筛</h1><p class="sub">${esc(p.name)}</p></div><a href="#project/${encodeURIComponent(p.id)}">返回本项目</a></div>`}${!write?'<p class="notice">仅查看：可浏览已有任务，项目负责人或管理员可操作。</p>':''}${error?`<p class="notice" role="alert" tabindex="-1">${esc(error)}</p>`:''}${creation}${run?discoveryProgress()+controls:''}${run&&(!discover||run.candidates?.length||run.discovery?.phase==='completed')?`${screeningResults(run,{sort:resultSort,readOnly:!write,busy,focusCandidate:focusedCandidate,listNotice})}<div class="screening-actions">${run.offset?button('上一页','previous','',busy):''}${run.nextOffset!=null?button('下一页','next','',busy):''}</div>`:''}<details class="panel screening-connection" ${service.open?'open':''}><summary><span>连接状态与处理范围</span><span class="connection-status" data-tone="${service.tone}"><span class="connection-dot" aria-hidden="true"></span>${esc(service.label)}${service.tone==='success'&&connection?.modelName?` · ${esc(connection.modelName)}`:''}</span></summary>${service.code?`<p class="notice error">${esc(screeningErrorMessage(service.code))}</p>`:''}<p role="status">${connection?connection.youtubeConfigured&&connection.modelConfigured?'YouTube 与 DeepSeek 服务已配置':'真实筛选暂不能开始：YouTube 或模型服务尚未配置。':'正在检查连接配置'}</p>${connection&&!connection.discovery&&sourceType==='discover'?'<p class="notice">当前服务暂不支持 YouTube 主动找人，请刷新连接状态或使用聚星多平台找人。</p>':''}<p>当前模型：${text(connection?.modelName)} · 每批最多 ${text(connection?.batchSize??20)} 位</p>${write?button('查看合成流程样例','demo','',busy):''}</details><details class="panel screening-history"><summary>已有任务（${items.length}）</summary><div class="screening-actions">${items.map(i=>button(`${i.mode==='demo'?'合成样例 / ':''}${statuses[i.status]||i.status} · ${formatTaskTime(i.created_at)}`,'select',i.id,busy,i.created_at||'时间未记录')).join('')||'<p>暂无任务</p>'}${button('刷新任务列表','list','',busy)}</div></details></div>`;
+    return `<div class="screening-page">${embedded?`<div class="screening-project-context"><span>${esc(p.name)}</span><a href="#project/${encodeURIComponent(p.id)}">查看本项目</a></div>`:`<div class="heading"><div><h1>YouTube 初筛</h1><p class="sub">${esc(p.name)}</p></div><a href="#project/${encodeURIComponent(p.id)}">返回本项目</a></div>`}${!write?'<p class="notice">仅查看：可浏览已有任务，项目负责人或管理员可操作。</p>':''}${error?`<p class="notice" role="alert" tabindex="-1">${esc(error)}</p>`:''}${connect}${creation}${run?discoveryProgress()+controls:''}${run&&(!discover||run.candidates?.length||run.discovery?.phase==='completed')?`${screeningResults(run,{sort:resultSort,readOnly:!write,busy,focusCandidate:focusedCandidate,listNotice})}<div class="screening-actions">${run.offset?button('上一页','previous','',busy):''}${run.nextOffset!=null?button('下一页','next','',busy):''}</div>`:''}<details class="panel screening-connection" ${service.open?'open':''}><summary><span>连接状态与处理范围</span><span class="connection-status" data-tone="${service.tone}"><span class="connection-dot" aria-hidden="true"></span>${esc(service.label)}${service.tone==='success'&&connection?.modelName?` · ${esc(connection.modelName)}`:''}</span></summary>${service.code?`<p class="notice error">${esc(screeningErrorMessage(service.code))}</p>`:''}<p role="status">${connection?connection.youtubeConfigured&&connection.modelConfigured?'YouTube 与 DeepSeek 服务已配置':'真实筛选暂不能开始：YouTube 或模型服务尚未配置。':'正在检查连接配置'}</p>${connection&&!connection.discovery&&sourceType==='discover'?'<p class="notice">当前服务暂不支持 YouTube 主动找人，请刷新连接状态或使用聚星多平台找人。</p>':''}<p>当前模型：${text(connection?.modelName)} · 每批最多 ${text(connection?.batchSize??20)} 位</p>${write?button('查看合成流程样例','demo','',busy):''}</details><details class="panel screening-history"><summary>已有任务（${items.length}）</summary><div class="screening-actions">${items.map(i=>button(`${i.mode==='demo'?'合成样例 / ':''}${statuses[i.status]||i.status} · ${formatTaskTime(i.created_at)}`,'select',i.id,busy,i.created_at||'时间未记录')).join('')||'<p>暂无任务</p>'}${button('刷新任务列表','list','',busy)}</div></details></div>`;
   }
   function render() {
     return `<div id="screening-root" class="screening-root">${content()}</div>`;
+  }
+  async function refreshConnections() {
+    if (!projectId) return;
+    const g = generation;
+    try {
+      const next = await api('screening.status', {});
+      if (!current(g)) return;
+      connection = next; requiredProviders = []; error = '';
+      paint();
+      if (sourceType === 'nox') await noxUI.refreshStatus();
+    } catch (failure) { fail(failure, g); }
   }
   async function open(id,options={}) {
     leave();
@@ -349,6 +364,7 @@ export function createScreeningUI({
     resultSort='recommendation';listNotice='';
     draft = creationDrafts.get(projectId+':'+sourceType)??null;
     connection = null;
+    requiredProviders = [];
     items = [];
     run = null;
     checks.clear();
@@ -1017,6 +1033,7 @@ export function createScreeningUI({
     open,
     render,
     afterRender,
+    refreshConnections,
     leave
   };
 }

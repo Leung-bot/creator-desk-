@@ -2,12 +2,14 @@ import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../../chatgpt-auth';
 import { authenticate, CrmError } from '../../../../lib/crm.mjs';
 import { handleNoxRequest } from '../../../../lib/nox-http.mjs';
+import { createConnectionRuntime } from '../../../../lib/integrations/runtime.mjs';
+import hosting from '../../../../.openai/hosting.json';
 
 export const dynamic = 'force-dynamic';
 
 async function handle(request: Request, context: { params: Promise<{ operation: string }> }) {
   try {
-    const runtime = env as unknown as Cloudflare.Env;
+    const runtime = env;
     if (!runtime.DB) {
       return Response.json(
         { message: '团队数据库尚未就绪。' },
@@ -18,9 +20,7 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
     return handleNoxRequest(request, (await context.params).operation, {
       db: runtime.DB,
       actor,
-      apiKey: runtime.NOXINFLUENCER_API_KEY || '',
-      deepseekApiKey: runtime.DEEPSEEK_API_KEY || '',
-      deepseekModel: runtime.DEEPSEEK_MODEL || '',
+      connections:createConnectionRuntime({db:runtime.DB,actor,env:runtime,siteId:hosting.project_id}),
     });
   } catch (error) {
     return Response.json(

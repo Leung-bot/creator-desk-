@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { operate, CrmError } from '../lib/crm.mjs';
-import { logOperationalError } from '../lib/error-log.mjs';
 import { ScreeningError, POLICY } from '../lib/screening/contracts.mjs';
+import { IntegrationError } from '../lib/integrations/contracts.mjs';
 import { DISCOVERY_PLANNER_PROMPT, DISCOVERY_PROMPT_VERSION, PROMPT_VERSION, ROLE_PROMPTS } from '../lib/screening/prompts.mjs';
 import { withScreeningDb } from './helpers/d1.mjs';
 
-// Real HTTP handler + real CRM/service/store/adapter code; all provider data is synthetic.
+// Real HTTP/CRM/service/store/adapters, with an injected synthetic connection runtime.
 const handlerSource=stripTypeScriptTypes(readFileSync(new URL('../app/api/crm/route.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replaceAll('export const ','const ')+'\nglobalThis.handle=handle;';
 const rubric={product:'Portable speaker',content_goal:'户外产品评测',target_markets:[],target_languages:[],explicit_requirements:[],unknowns:['受众地区']};
 const plan=(n=2,suffix='')=>({queries:Array.from({length:n},(_,i)=>({q:`outdoor speaker review ${i}${suffix}`,publishedDays:180})),rationale:'从户外使用场景寻找产品评测内容。'});
@@ -55,7 +55,7 @@ function provider(options={}){
  return {runtime:{youtubeKey:'TEST_YT_SECRET',modelKey:'TEST_MODEL_SECRET',modelName:'synthetic-model',fetcher},calls,get searchCalls(){return searchIndex;},get summaryCalls(){return summaryIndex;},get modelCalls(){return modelIndex;}};
 }
 async function request(ctx,p,action,input={},actor=ctx.actor){
- const scope={env:{DB:ctx.db,YOUTUBE_API_KEY:p.runtime.youtubeKey,DEEPSEEK_API_KEY:p.runtime.modelKey,DEEPSEEK_MODEL:p.runtime.modelName},getChatGPTUser:async()=>({userId:actor.id}),authenticate:async()=>actor,operate,CrmError,ScreeningError,logOperationalError:()=>{},Response,URL,fetch:p.runtime.fetcher,console:{error(){}}};
+ const scope={env:{DB:ctx.db},hosting:{project_id:'isolated-discovery-test'},createConnectionRuntime:()=>p.runtime,IntegrationError,getChatGPTUser:async()=>({userId:actor.id}),authenticate:async()=>actor,operate,CrmError,ScreeningError,logOperationalError:()=>{},Response,URL,fetch:p.runtime.fetcher,console:{error(){}}};
  vm.runInNewContext(handlerSource,scope);
  const read=['get','status','list'].includes(action),url=new URL('https://desk.example/api/crm');let req;
  if(read){url.searchParams.set('action','screening.'+action);for(const [key,value] of Object.entries(input))url.searchParams.set(key,String(value));req=new Request(url);}

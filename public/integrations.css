@@ -1,0 +1,26 @@
+.integration-provider-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:24px}
+.provider-card{padding:24px;display:flex;flex-direction:column;gap:15px;min-width:0;color:var(--ink,#191b20)}
+.provider-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.provider-card-head h2{font-size:18px;margin:0}
+.provider-card p{margin:0;line-height:1.7;overflow-wrap:anywhere}
+.provider-card .actions{flex-wrap:wrap;margin-top:auto;gap:9px}
+.provider-card .badge{white-space:normal}
+.integration-detail{font-size:13px;color:var(--ink,#191b20)}
+.integration-guide{border-top:1px solid var(--line,#dfe1e6);padding-top:16px;font-size:13px;line-height:1.8}
+.integration-guide summary{cursor:pointer;min-height:32px;font-weight:600}
+.integration-guide p{margin:10px 0}
+.integration-privacy{margin-top:22px;line-height:1.8}
+.integration-error{color:#a32230!important;line-height:1.7}
+.integration-preview-banner{margin:16px 0 0;padding:12px 16px;border:1px solid #d9a441;border-radius:8px;background:#fff8e6;color:#5c3d00;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+[data-integration-form] .integration-preview-banner{margin:0}
+[data-integration-form],[data-integration-disconnect-form]{display:grid;gap:18px;padding:22px 26px}
+[data-integration-form] label{display:grid;gap:9px;color:var(--ink,#191b20);font-size:14px}
+[data-integration-form] input,[data-integration-form] select{width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--line,#c7ccd6);border-radius:6px;background:var(--card,#fff);color:var(--ink,#191b20);font:inherit}
+[data-integration-form] input:focus-visible,[data-integration-form] select:focus-visible{outline:2px solid #5267c6;outline-offset:2px}
+[data-model-settings]{border-top:1px solid var(--line,#dfe1e6);padding-top:14px}
+[data-model-settings] summary{min-height:36px;cursor:pointer}
+[data-model-settings] .btn{margin-top:12px}
+[data-integration-form] .note,[data-integration-disconnect-form] .note{line-height:1.8}
+[data-integration-feedback]{min-height:1.5em;margin:0}
+@media(max-width:1100px){.integration-provider-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.integration-provider-grid{grid-template-columns:1fr}.provider-card{padding:20px}.provider-card .actions{gap:8px}.provider-card .btn{min-height:42px}[data-integration-form],[data-integration-disconnect-form]{padding:18px}.integrations-page>.heading{align-items:flex-start;gap:14px;flex-wrap:wrap}}

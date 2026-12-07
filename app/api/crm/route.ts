@@ -3,17 +3,19 @@ import { getChatGPTUser } from '../../chatgpt-auth';
 import { authenticate, operate, CrmError } from '../../../lib/crm.mjs';
 import { logOperationalError } from '../../../lib/error-log.mjs';
 import { ScreeningError } from '../../../lib/screening/contracts.mjs';
+import { IntegrationError } from '../../../lib/integrations/contracts.mjs';
+import { createConnectionRuntime } from '../../../lib/integrations/runtime.mjs';
+import hosting from '../../../.openai/hosting.json';
 export const dynamic = 'force-dynamic';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 async function handle(request:Request){
   let action:string|undefined;
   const requestId:string|undefined=request.headers.get('cf-ray')||undefined;
   try{
-    const db=(env as unknown as {DB:D1Database}).DB;
+    const db=env.DB;
     if(!db)return json({message:'团队数据库尚未就绪，请稍后刷新。'},503);
-    const serverEnv=env as unknown as {INITIAL_ADMIN_EMAIL?:string,YOUTUBE_API_KEY?:string,YOUTUBE_EVALUATOR_ANALYTICS_APPROVED?:string,DEEPSEEK_API_KEY?:string,DEEPSEEK_MODEL?:string};
-    const runtime={youtubeKey:serverEnv.YOUTUBE_API_KEY||'',evaluatorApproved:serverEnv.YOUTUBE_EVALUATOR_ANALYTICS_APPROVED==='true',modelKey:serverEnv.DEEPSEEK_API_KEY||'',modelName:serverEnv.DEEPSEEK_MODEL||'',fetcher:fetch};
-    const actor=await authenticate(db,await getChatGPTUser(),serverEnv.INITIAL_ADMIN_EMAIL||'');
+    const actor=await authenticate(db,await getChatGPTUser(),env.INITIAL_ADMIN_EMAIL||'');
+    const runtime=createConnectionRuntime({db,actor,env,siteId:hosting.project_id});
     if(request.method==='GET'){
       const url=new URL(request.url),queryAction=url.searchParams.get('action')||'state';
       action=queryAction;
@@ -29,6 +31,7 @@ async function handle(request:Request){
     if(typeof body.action==='string')action=body.action;
     return json(await operate(db,actor,body.action,body.input??{},runtime));
   }catch(e){
+    if(e instanceof IntegrationError)return json({message:e.message,code:e.code,...e.details},e.status);
     if(e instanceof ScreeningError)return json({message:e.message,code:e.code},e.status);
     if(e instanceof CrmError)return json({message:e.message,...e.details},e.status);
     if(e instanceof Error&&e.message.includes('UNIQUE constraint failed'))return json({message:'同事刚刚创建了相同记录，请刷新后查看。'},409);

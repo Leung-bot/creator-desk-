@@ -1,6 +1,6 @@
 # YouTube 初筛：本地运行与交付
 
-本指南面向首次接手 CreatorDesk 的开发者，更新于 2026-11-24。默认入口为“AI 达人发现与筛选”，支持 Brief 主动找人与已有名单导入。没有真实凭据时先运行固定合成样例。1.1–2.3 阶段使用合成供应商与独立测试库验收；后续已完成本地真实服务试跑与硬条件修复，尚未做受控模型质量评估。功能见 [README](../README.md)，评估见 [评估说明](youtube-screening-evaluation.md)。
+本指南面向首次接手 CreatorDesk 的开发者，更新于 2026-12-07。默认入口为“AI 达人发现与筛选”，支持 Brief 主动找人与已有名单导入。没有真实凭据时先运行固定合成样例。1.1–2.3 阶段使用合成供应商与独立测试库验收；后续已完成本地真实服务试跑与硬条件修复，尚未做受控模型质量评估。功能见 [README](../README.md)，评估见 [评估说明](youtube-screening-evaluation.md)。
 
 ## 1. 准备环境
 
@@ -24,6 +24,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_colorful_pixie.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_identity_and_indexes.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_evaluator_cache.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0006_slimy_glorian.sql
 ```
 
 迁移 `0004_identity_and_indexes.sql` 创建达人身份索引，当前源码的档案写入和筛选核对依赖这张表。已有本地库也需确认已应用 `0004`；不要重新执行 `0000`–`0003`，也不要删除现有数据库。
@@ -48,21 +49,28 @@ npm run dev -- --hostname 127.0.0.1 --port 5173
 
 已经应用 `0004` 的本地库只需追加 `0005_evaluator_cache.sql` 即可打开 **合作测算**。从工作台导航选择该页，再点 **加载模拟样本**。重复加载同一模拟账号会命中 D1 缓存。可以改报价、目标 CPM 或勾选视频检查即时测算。模拟样本只用于预览；真实样本与它使用独立的缓存键。
 
-真实测算须在该 YouTube API 项目的衍生分析用例获准后，由管理员在服务端设置 `YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=true` 并提供现有 `YOUTUBE_API_KEY`。上线配置需安排过期公开数据的清理，缓存 24 小时后应刷新，30 天到期记录不再读取且在取样时清理。`/api/evaluator` 沿用工作台登录、成员权限和同源校验。测算结果由 `/api/crm` 的现有保存操作写入，关联时强制核对“不再联系”状态。
+原部署者的真实测算须在其 YouTube API 项目的衍生分析用例获准后，由初始管理员在服务端设置 `YOUTUBE_EVALUATOR_ANALYTICS_APPROVED=true` 并提供现有 `YOUTUBE_API_KEY`。上线配置需安排过期公开数据的清理，缓存 24 小时后应刷新，30 天到期记录不再读取且在取样时清理。`/api/evaluator` 沿用工作台登录、成员权限和同源校验。测算结果由 `/api/crm` 的现有保存操作写入，关联时强制核对“不再联系”状态。个人 YouTube 连接不继承这一站点开关，本版保持关闭。
 
 后续启动只需 dev 和登录；数据库状态会保留。停止后重新打开任务需手动继续，页面不在时不会持续启动新工作。避免同时启动多个开发服务；端口占用时先检查已有进程。
 
 ## 4. 可选的真实配置
 
-真实配置以运行环境为准；本轮没有读取、修改或验证实际密钥。准备真实测试时，在本地根目录忽略提交的 `.dev.vars` 中设置以下服务端变量，填入本人有权使用的值：
+本轮个人连接开发只使用本地隔离库、模拟身份和模拟供应商，没有读取或调用真实供应商凭据。
 
-```dotenv
-YOUTUBE_API_KEY=
-DEEPSEEK_API_KEY=
-DEEPSEEK_MODEL=deepseek-flash
+部署者把根目录 `.dev.vars.example` 复制为忽略提交的 `.dev.vars`。设置 `INITIAL_ADMIN_EMAIL` 与独立的 `PROVIDER_CREDENTIALS_KEY`。本地 portable 模拟管理员邮箱为 `seedy@sites.test`，只在本地使用；真实部署填实际初始管理员邮箱。
+
+```sh
+cp .dev.vars.example .dev.vars
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
-不要把实际值写进文档、聊天、测试、前端或版本库。修改后重启 dev。`deepseek-flash` 只是默认请求配置名，真实连通性和供应商返回版本需实测记录。缺失配置不会使合成样例变成真实分析。
+将生成的 32 字节 base64url 值填入主密钥字段，再重启 dev。只生成一次并安全保存，勿提交或发送到聊天。该主密钥与邮件加密密钥独立；更改会使旧个人连接无法解密，本版未提供主密钥轮换工具。保持部署站点身份稳定，AES-GCM AAD 也绑定站点。
+
+已有库先确认迁移状态，只追加尚未应用的 `0006_slimy_glorian.sql`，不要重放前序建表。`0006` 增加个人连接表和成员验证冷却时间戳，不搬运旧环境密钥，不改邮件密文。
+
+普通成员随后在网页“我的 API”连接自己的服务，见[用户步骤](personal-api-connections.md)。可选的 `YOUTUBE_API_KEY`、`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`NOXINFLUENCER_API_KEY` 仅保留初始管理员的兼容预置，其他成员及其他管理员不可回退；初始管理员明确断开后也不可回退。预置显示“未验证”，不会冒充验证成功。未配置加密主密钥时个人保存关闭，CRM、固定样例仍可使用。
+
+DeepSeek 模型由账号 `/models` 列表选择；目前默认优先 `deepseek-flash`，只有实际列表包含时才选择。读取模型不证明生成参数、额度及工具权限可用。此轮未执行真实生成或聚星付费调用，后续由使用者确认预算后单独验收。
 
 在确认方案时核对“深筛前执行的硬条件”：订阅数上下限、最近 10 条均播下限、允许的频道自设地区。未填值不执行过滤，不会从 target_markets 推断地区门槛。均播过滤要求最近 10 条上传中有 10 个有效播放数；零播放有效，隐藏或缺失的计数不补成零，样本不足不入队。YouTube 预检每步读取一个频道及其上传资料（最多 3 个 HTTP 读取请求），不调用模型、不新增搜索预约；成功快照直接用于深筛，后续扩展至 20 条仅供补充判断。
 
@@ -70,7 +78,7 @@ DEEPSEEK_MODEL=deepseek-flash
 
 主动找人模式只填 Brief 与深筛人数上限（默认 20，范围 1—50）。先编辑确认标准与搜索方案，确认前 YouTube 搜索为 0；确认后逐步搜索、核验、入队。目标人数不承诺合格人数，任务最多预约 5 次搜索，跨失败、重试和修订累计。
 
-手动模式输入频道链接/@handle，最多 1000 行。两种模式均每批最多开放 20 人；初次公开视频资料最多 10 条，researcher 可扩展至 20 条。正常规划运行一次，失败重试计入已有上限。先按 [评估计划](youtube-screening-evaluation.md) 做少量真实连通检查和独立人工试点；本轮未执行。连接状态只表示配置存在，不等于已验证连通。
+手动模式输入频道链接/@handle，最多 1000 行。两种模式均每批最多开放 20 人；初次公开视频资料最多 10 条，researcher 可扩展至 20 条。正常规划运行一次，失败重试计入已有上限。先按 [评估计划](youtube-screening-evaluation.md) 做少量真实连通检查和独立人工试点；本轮未执行。个人连接的“基础验证通过”仅覆盖连接页说明的检查；站点预置仅表示配置存在。二者均不证明所有业务能力可用。
 
 推荐顺序在全任务范围排序后分页；列表变化时回到第一页并提示，复核内容按达人 ID 保留。卡片内确认加入项目仍需说明、缺口勾选和必要的多档案选择。已存在档案提供导航，不自动转移负责人；“本轮跳过”不会设置团队拒联。
 
@@ -93,9 +101,19 @@ CRM 连接只允许 live 且需人工说明和确认；匹配歧义需人选定�
 
 ## 6. 测试与发布顺序
 
+只验收个人连接界面且不接触外部供应商时，在仓库根目录运行：
+
+```sh
+npm run preview:api
+```
+
+打开命令输出的 loopback 地址，或访问 `http://127.0.0.1:4187/workspace.html#integrations`。输入 `demo-youtube-key`、`demo-deepseek-key`、`demo-nox-key` 等测试值；此服务拒绝不以 `demo-` 开头的 Key。它使用真实前端和连接处理器，但身份与供应商响应均为模拟，数据库只在内存中，退出即清空，不读取 `.dev.vars` 或现有团队库。独立自动化测试也用同一夹具检查 HTTP 路径和成员隔离。
+
+这里显示的验证结果和余额均为样例，不能作为真实连通记录。要查看完整生产运行结构，使用前文的本地 build、迁移与 dev 步骤；要验证真实付费功能，另行由使用者明确确认后执行。
+
 ```sh
 node --test tests/screening-release.test.mjs
-node --test tests/*.test.mjs
+npm run test:offline
 ```
 
 当前主动找人与工作台改造的测试、临时副本构建及桌面/360px 验收见 [本阶段进度](superpowers/progress/2026-11-20-discovery.md)。临时副本不复制凭据、业务库或已有运行状态，只复用已安装依赖；主目录 dist 保留。

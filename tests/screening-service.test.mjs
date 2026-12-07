@@ -285,6 +285,6 @@ test('configuration rejects whitespace and model authentication stays a safe tas
  const fetcher=p.runtime.fetcher,diagnostics=[];p.runtime.diagnose=x=>diagnostics.push(x);
  p.runtime.fetcher=async(url,options)=>{const response=await fetcher(url,options);return new URL(url).hostname==='api.deepseek.com'?Response.json({error:'MODEL_SECRET raw-provider-data'},{status:403}):response;};
  let r=await confirm(ctx,p,await live(ctx,p));r=await step(ctx,p,r);r=await step(ctx,p,r);
- assert.equal(r.candidates[0].stage,'failed');assert.equal(r.candidates[0].body.errorCode,'MODEL_AUTH_ERROR');assert.match(r.candidates[0].body.error,/服务端密钥/);
+ assert.equal(r.candidates[0].stage,'failed');assert.equal(r.candidates[0].body.errorCode,'MODEL_AUTH_ERROR');assert.match(r.candidates[0].body.error,/我的 API/);
  assert.deepEqual(diagnostics,[{code:'MODEL_AUTH_ERROR',upstreamStatus:403}]);assert.ok(!JSON.stringify(r).includes('MODEL_SECRET'));
 }));

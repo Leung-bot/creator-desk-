@@ -1,3 +1,4 @@
+import { createIntegrationsUI } from '../public/crm-integrations.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -62,7 +63,7 @@ function crmHarness(onImport = rows => Response.json({ items: rows.map((row, i) 
     parseCSV, csvText, csvHeaders, Blob,
     createDiscoveryWorkspace,parseDiscoveryRoute,discoveryHash,
     URL: { createObjectURL(blob) { const id = 'blob:' + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL() {} },
-    createMailUI: () => ({ loadStatus: async () => {}, afterRender() {} }),
+    createIntegrationsUI, createMailUI: () => ({ loadStatus: async () => {}, afterRender() {} }),
     createScreeningUI: () => ({open:async()=>{},render:()=>'',afterRender(){},leave(){}}),
     fetch: async (_url, options) => {
       if (options?.method !== 'POST') return Response.json(state);
